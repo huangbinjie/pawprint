@@ -183,3 +183,19 @@ test('one ended reply cannot conceal a different stale unresolved round',()=>{
  tracker.consume(event('token_count','one',time+121000),'one',time+121000);tracker.consume(event('task_complete','one',time+121001),'one',time+121001);
  assert.equal(tracker.snapshot(time+121001).status,'unknown');assert.equal(tracker.snapshot(time+121001).uncertainCount,1);assert.equal(tracker.snapshot(time+121001).activeCount,0);
 });
+
+test('context alerts consume new per-request inputs only and never report a retry event',async t=>{
+  const {directory,file,watcher}=await fixture(t);
+  const samples=[],turns=[];
+  watcher.onUsage=row=>samples.push(row);
+  watcher.onTurn=row=>turns.push(row);
+  const metering=event('token_count','a',time,{info:{last_token_usage:{input_tokens:250001,cached_input_tokens:200000},total_token_usage:{input_tokens:5000000}}});
+  await writeFile(file,JSON.stringify({type:'session_meta',payload:{id:thread}})+'\n'+metering);
+  await watcher.configure({directory,enabled:true});
+  assert.equal(samples.length,0);
+  const ctx=JSON.stringify({type:'turn_context',payload:{turn_id:'a',model:'sample',instructions:'PRIVATE'}})+'\n';
+  await appendFile(file,ctx+metering+event('token_count','a',time,{info:null}));
+  await watcher.poll();
+  assert.deepEqual(samples,[{threadId:thread,turnId:'a',input:250001,model:'sample',at:time}]);
+  assert.deepEqual(turns,[]);
+});

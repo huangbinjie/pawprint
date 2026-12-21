@@ -1,14 +1,12 @@
 <a id="pawprint"></a>
 
-# Pawprint — Your work has company
+# Pawprint — Codex Desktop Assistant
 
-**A little desktop cat. A better way back to your Codex work.**
+**See pending requests, unread replies, quota snapshots and token trends in one place.**
 
-[Download v0.17.4](https://github.com/huangbinjie/pawprint/releases/tag/v0.17.4) · [Website](https://huangbinjie.github.io/pawprint/) · [Chinese](README.zh-CN.md)
+[Download v0.18.0](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.0) · [Website](https://huangbinjie.github.io/pawprint/) · [Chinese](README.zh-CN.md)
 
-Pawprint is an independent desktop companion for Windows x64 and Apple silicon Macs. It keeps useful work shortcuts beside a cat that grows with your local Codex activity. No API key or extra model requests are needed for the pet, reminders or games.
-
-![A cream tabby Pawprint companion](site/pet.png)
+Pawprint supports Windows x64 and Apple silicon Macs. Use the sidebar to manage chats, reminders, usage, connections, retries and skins. The floating pet is off on new installations. Upgrades preserve your choice. Expand Desktop pet to reach your home, wallet and companion settings.
 
 ## Small paws, useful shortcuts
 
@@ -48,11 +46,19 @@ The price catalog comes from [models.dev](https://models.dev/), refreshes automa
 
 ## Codex Assistant
 
+The macOS bridge retries HTTP 502 chat responses at a fixed interval (default 5 seconds, no retry limit) before forwarding any response to Codex. No extra chat messages are created. Disconnecting cancels pending retries. Set the interval and retry limit under Auto retry. A blank limit or 0 means unlimited.
+
+Context alerts use session feedback to read the latest reported input tokens, including cached input. Set a threshold such as 250k for each provider. Unverified routes and blank thresholds never alert. Alerts are off by default. The next streamed final answer in the same chat on the same provider includes a Pawprint footer in the selected style. It stays in local history and is removed from assistant history forwarded by the bridge. User quotes are retained. Do Not Disturb mutes alerts. Alerts rearm when usage falls back. Alerts never block or retry requests. Requests without usage reports cannot be monitored.
+
+Edit a provider from Connections & providers. Leave the key blank to keep it, or re-enter it when changing the endpoint. Changes apply to existing chats bound to that provider.
+
+Global instructions edits AGENTS.md in the Codex home directory. A nonempty AGENTS.override.md takes precedence. New chats load these instructions, subject to project overrides. Saving keeps the previous nonempty file alongside it with a .pawprint.bak suffix.
+
 The Assistant also includes local chat search with fuzzy matching, batch archive/unarchive, and confirmed permanent deletion. Overload retries run immediately up to **5 times per round**, wait **30 seconds between rounds**, and stop after **3 rounds (15 retries)**. Clicking Retry manually resets both counts and cancels the old cooldown. Stop or successful completion ends the retry chain.
 
 On macOS, choose **Night Companion**, **Sunny Cat Room** or **Sunny Puppy Room** under **Skins**. Previews ship with the app; videos download from GitHub with progress, size and SHA-256 verification, then work offline. QQ Music is not required. Keep Pawprint running to restore the selected skin after client restarts. Native capabilities such as image generation use the official account connection rather than the chat Provider; availability still depends on the account and client.
 
-Manage connections, chat helpers, usage and advanced settings in one page. On **macOS**, add a custom Responses-compatible API provider with its key stored in Keychain, then change the default connection without quitting Codex. Configuration changes are backed up. Recognized file-based ChatGPT identities stay available across client restarts through a local inference bridge; keep Pawprint running and restart Codex once after the first upgrade. Changing the default affects new chats; existing chats retain their bound service after reloads and restarts. Both official GPT and third-party inference use the local router, so keep Pawprint running. Older chats migrate using observed routes when available and official GPT otherwise; remote chats are managed by the client.
+On **macOS**, add a custom Responses-compatible API provider with its key stored in Keychain, then change the default connection without quitting Codex. Configuration changes are backed up. Recognized file-based ChatGPT identities stay available across client restarts through a local inference bridge; keep Pawprint running and restart Codex once after the first upgrade. Changing the default affects new chats; existing chats retain their bound service after reloads and restarts. Both official GPT and third-party inference use the local router, so keep Pawprint running. Older chats migrate using observed routes when available and official GPT otherwise; remote chats are managed by the client.
 
 Verified local third-party chat titles can carry a provider prefix. Usage shows saved provider names, tokens and model-based reference costs; unmatched models stay unpriced. Reference costs are not your provider's bill or balance. Provider deletion opens a centered confirmation dialog with progress and retry. Local paths are collapsed and public examples use generic data.
 
@@ -62,13 +68,13 @@ Third-party connections respect the Codex model picker when their configured mod
 
 See [Codex Account Manager details and limits](docs/codex-account-manager.md).
 
-If macOS Tahoe hides Pawprint when another application’s menu-bar toggle is off, the Release includes an optional [menu-bar association repair tool](https://github.com/huangbinjie/pawprint/releases/download/v0.17.4/Pawprint-macos-menubar-association.py) and SHA-256 file. It previews by default; `--apply` backs up and removes only foreign Pawprint associations, with rollback on failure. It requires a terminal with Full Disk Access and refreshes ControlCenter/user preferences services without restarting Pawprint or Codex. [Usage notes](docs/releases/v0.15.4.md).
+If macOS Tahoe hides Pawprint when another application’s menu-bar toggle is off, the Release includes an optional [menu-bar association repair tool](https://github.com/huangbinjie/pawprint/releases/download/v0.18.0/Pawprint-macos-menubar-association.py) and SHA-256 file. It previews by default; `--apply` backs up and removes only foreign Pawprint associations, with rollback on failure. It requires a terminal with Full Disk Access and refreshes ControlCenter/user preferences services without restarting Pawprint or Codex. [Usage notes](docs/releases/v0.15.4.md).
 
 ## Install
 
-- [Windows 10/11 x64 installer](https://github.com/huangbinjie/pawprint/releases/download/v0.17.4/Pawprint-0.17.4-win-x64-setup.exe)
-- [Apple silicon Mac archive](https://github.com/huangbinjie/pawprint/releases/download/v0.17.4/Pawprint-0.17.4-mac-arm64.zip)
-- [Release notes and SHA-256 files](https://github.com/huangbinjie/pawprint/releases/tag/v0.17.4)
+- [Windows 10/11 x64 installer](https://github.com/huangbinjie/pawprint/releases/download/v0.18.0/Pawprint-0.18.0-win-x64-setup.exe)
+- [Apple silicon Mac archive](https://github.com/huangbinjie/pawprint/releases/download/v0.18.0/Pawprint-0.18.0-mac-arm64.zip)
+- [Release notes and SHA-256 files](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.0)
 
 Verify the accompanying checksum. Windows beta builds are unsigned; run the installer and retain your existing app data. Mac beta builds have a complete ad-hoc bundle signature but are not Developer ID signed or notarized. Move Pawprint to Applications. If macOS cannot verify the developer, choose Done, then **System Settings → Privacy & Security → Open Anyway**. If macOS says damaged, stop and report that build. See [Mac signing and installation](docs/RELEASE_SIGNING.md) and [Windows support](docs/WINDOWS.md).
 

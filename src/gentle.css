@@ -127,7 +127,7 @@ html.is-work-satellite,html.is-work-satellite body,html.is-work-satellite #root{
 
 .work-page{gap:14px}
 .codex-stack>.work-page{width:100%;max-width:none;margin:0}
-.codex-hub .codex-session-settings{gap:12px;padding:18px}
+.studio .codex-session-settings{gap:12px;padding:18px}
 .codex-session-settings .setting-row{padding:12px 0}
 .work-page .client-helpers{padding:18px}
 .client-helpers header h3{margin:0}
@@ -135,7 +135,7 @@ html.is-work-satellite,html.is-work-satellite body,html.is-work-satellite #root{
 .work-page .work-intro{gap:12px;padding:16px 18px}
 .work-intro h3{margin:0 0 5px;font-size:16px}
 .work-intro p{margin:0}
-.codex-hub .capacity-retry-settings{padding:18px}
+.studio .capacity-retry-settings{padding:18px}
 .capacity-retry-settings .setting-row{padding:0;border:0;align-items:flex-start}
 .capacity-retry-settings h3{margin:0 0 6px}
 .capacity-retry-settings p{margin:0;font-size:13px;line-height:1.6}

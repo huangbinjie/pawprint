@@ -2,6 +2,12 @@
 
 Release notes for published Pawprint builds. Builds are available for Apple silicon Macs and Windows x64.
 
+## 0.18.0 — 2026-12-21
+
+- 新增 Codex 工作台、全局指令编辑器与可选桌面宠物，修复部分定价日期的费用图表。macOS 新增 Provider 编辑、上下文提醒和 502 静默重试。
+- New Codex dashboard, global instructions editor, optional pets and priced cost charts. macOS adds provider editing, context alerts and silent HTTP 502 retries.
+- [完整说明 / Full notes](docs/releases/v0.18.0.md)
+
 ## 0.17.4 — 2026-10-30
 
 - 修复大型审批快照造成的内存峰值，减少代理长回复期间保留的对话和缓冲。

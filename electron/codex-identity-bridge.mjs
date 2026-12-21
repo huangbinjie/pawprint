@@ -1,3 +1,6 @@
+import {stripContextNotice} from '../core/context-alerts.mjs';
+import {DEFAULT_SETTINGS} from '../core/defaults.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
 import http from 'node:http';
 import path from 'node:path';
 import {readFile,writeFile,mkdir,rename,rm,lstat} from 'node:fs/promises';
@@ -29,7 +32,9 @@ export async function hasFileChatGPTLogin(directory) {
 // authentication. Native identity is retained only for the saved official
 // target; third-party routes receive only their own configured credentials.
 export class CodexIdentityBridge {
-  constructor({dataDirectory,keychain,fetchImpl=requestProvider,officialFetchImpl=fetchImpl,requireBindings=true,onRoute=()=>{},shouldBlock=()=>false}) {
+  constructor({dataDirectory,keychain,fetchImpl=requestProvider,officialFetchImpl=fetchImpl,requireBindings=true,onRoute=()=>{},shouldBlock=()=>false,gatewayRetry=()=>DEFAULT_SETTINGS.gatewayRetry,chatNotice}) {
+    this.gatewayRetry=gatewayRetry;
+    this.chatNotice=chatNotice;
     Object.assign(this,{dataDirectory,keychain,fetchImpl,officialFetchImpl,shouldBlock});this.file=path.join(dataDirectory,'codex-identity-bridge.json');this.providers=new Map();this.requests=new Set();
     this.routeEvidence=new CodexRouteEvidence(dataDirectory);this.onRoute=onRoute;
     this.sessionRouting=true;this.bindings=new CodexSessionBindings(dataDirectory);this.bindingsRequired=requireBindings;
@@ -81,7 +86,7 @@ export class CodexIdentityBridge {
     if(encoding!=='identity'&&!decoders.has(encoding)){this.error(res,415,'Unsupported request encoding');return;}
     const controller=new AbortController();this.requests.add(controller);
     const stop=()=>{if(!res.writableEnded)controller.abort();};req.on('aborted',stop);res.on('close',stop);
-    const timeout=setTimeout(()=>controller.abort(),120000);
+    let timeout=setTimeout(()=>controller.abort(),120000);
     try {
       const chunks=[];let length=0;
       for await(const chunk of req){length+=chunk.length;if(length>maxRequestBytes){this.error(res,413,'Request too large');return;}chunks.push(chunk);}
@@ -121,35 +126,99 @@ export class CodexIdentityBridge {
       if(!official&&!provider){this.error(res,410,'此会话绑定的 Provider 已被删除，请恢复原连接；不会自动切换到其他服务。');return;}
       if(official&&!this.officialBaseUrl){this.error(res,503,'官方连接尚未就绪。');return;}
       if(!official&&(typeof provider.model!=='string'||!provider.model.trim())){this.error(res,502,'Connection model is not configured');return;}
+      // Preserve model text and user quotes. Also handle older standalone Pawprint notes.
+      if (Array.isArray(request.input)) {
+        const input=request.input.filter(item=>!(item?.role==='assistant' && item.phase==='commentary' && /^msg_pawprint_context_[a-f0-9]{32}$/.test(item.id)));
+        let changed=input.length!==request.input.length;
+        for (const item of input) {
+          if (item?.role!=='assistant' || !Array.isArray(item.content)) continue;
+          const part=item.content.at(-1);
+          if (part?.type!=='output_text' || typeof part.text!=='string') continue;
+          const text=stripContextNotice(part.text);
+          if (text!==part.text) {part.text=text;changed=true;}
+        }
+        if (changed) {request.input=input;body=Buffer.from(JSON.stringify(request));}
+      }
       // Only models absent from the native list are pinned. Known models keep
       // the picker's choice, including background titles and compaction.
       // A failed list read must not silently lock an existing GPT connection.
       if(provider?.modelSelection==='fixed'&&request.model!==provider.model){request.model=provider.model;body=Buffer.from(JSON.stringify(request));}
       // A long SSE reply needs only routing metadata, not the parsed transcript.
       const model=request.model;
+      const pendingNotice=endpoint==='responses' && request.stream===true && nativeTurnId(req.headers) && this.chatNotice?.(req.headers['thread-id'],routeId);
       request=null;
-      const key=official?null:await this.keychain.get(provider.id);
+      const key=official?null:await this.keychain.get(provider.keyId || provider.id);
       const headers=proxyHeaders(req.headers,{request:true,identity:official});
       headers['content-type']||='application/json';headers.accept||=endpoint.endsWith('/compact')?'application/json':'text/event-stream';
       // The official destination comes only from the saved pre-bridge config.
       // Restore native authentication there, never on a third-party route.
       if(!official)headers.authorization=`Bearer ${key}`;
+      if (pendingNotice && !official) headers['accept-encoding']='identity';
       headers['content-length']=String(body.length);
-      const upstreamRequest=(official?this.officialFetchImpl:this.fetchImpl)((official?this.officialBaseUrl:provider.baseUrl).replace(/\/$/,'')+'/'+endpoint+requestUrl.search,{
-        method:'POST',body,redirect:'manual',signal:controller.signal,
-        headers,
-      });
+      const send=official?this.officialFetchImpl:this.fetchImpl;
+      const url=(official?this.officialBaseUrl:provider.baseUrl).replace(/\/$/,'')+'/'+endpoint+requestUrl.search;
+      const signal=controller.signal;
+      let upstream;
+      // Keep a single downstream response open. Never replay a stream after headers reach Codex.
+      for (let attempt=0; ; attempt++) {
+        const pending=send(url,{method:'POST',body,redirect:'manual',signal,headers});
+        if (!attempt && endpoint==='responses')
+          void this.routeEvidence.record({threadId:req.headers['thread-id'],providerId:routeId,model}).then(()=>this.onRoute()).catch(()=>{});
+        upstream=await pending;
+        if (upstream.status!==502 || endpoint!=='responses') break;
+        const {enabled,seconds,limit}=this.gatewayRetry();
+        if (!enabled || (limit && attempt>=limit)) break;
+        // The header timeout applies to each upstream attempt, not the whole retry chain.
+        clearTimeout(timeout);
+        await delay(seconds*1000,undefined,{signal});
+        const latest=this.gatewayRetry();
+        if (!latest.enabled || (latest.limit && attempt>=latest.limit)) break;
+        if (official && this.shouldBlock({routeId,threadId:req.headers['thread-id']})) break;
+        const current=this.providers.get(routeId);
+        if (provider && (current?.baseUrl!==provider.baseUrl || current.keyId!==provider.keyId)) break;
+        await upstream.body?.cancel();
+        signal.throwIfAborted();
+        timeout=setTimeout(()=>controller.abort(),120000);
+      }
       body=null;
-      // The attempted destination is known once dispatched, including when the
-      // service later fails. Do not wait for response headers or the whole turn.
-      if(endpoint==='responses')void this.routeEvidence.record({threadId:req.headers['thread-id'],providerId:routeId,model}).then(()=>this.onRoute()).catch(()=>{});
-      const upstream=await upstreamRequest;
       clearTimeout(timeout);
       if(upstream.status>=300&&upstream.status<400){await upstream.body?.cancel();this.error(res,502,'Provider redirects are not supported');return;}
       const responseHeaders=proxyHeaders(upstream.headers);
       responseHeaders['content-type']||='application/json';responseHeaders['cache-control']='no-store';
+      const decorate=pendingNotice && upstream.status===200 && upstream.body &&
+        /^text\/event-stream\b/i.test(responseHeaders['content-type']) &&
+        (!responseHeaders['content-encoding'] || responseHeaders['content-encoding']==='identity');
+      if (decorate) delete responseHeaders['content-length'];
       res.writeHead(upstream.status,responseHeaders);
-      if(upstream.body)await pipeline(Readable.fromWeb(upstream.body),res);else res.end();
+      if (decorate) {
+        await pipeline(Readable.fromWeb(upstream.body,{encoding:'utf8'}),async function* (source) {
+          let pending='';
+          for await (const chunk of source) {
+            pending+=chunk;
+            let end;
+            while ((end=pending.indexOf('\n'))!==-1) {
+              let line=pending.slice(0,end+1);
+              pending=pending.slice(end+1);
+              if (line.startsWith('data:') && line.includes('response.output_item.done')) {
+                let event;
+                try {event=JSON.parse(line.slice(5));} catch {yield line;continue;}
+                const item=event.item;
+                const part=item?.content?.at(-1);
+                if (event.type==='response.output_item.done' && item?.role==='assistant' &&
+                    (!item.phase || item.phase==='final_answer') && part?.type==='output_text' && part.text) {
+                  const note=pendingNotice();
+                  if (note) {
+                    part.text+='\n\n---\n\n'+note;
+                    line='data: '+JSON.stringify(event)+(line.endsWith('\r\n')?'\r\n':'\n');
+                  }
+                }
+              }
+              yield line;
+            }
+          }
+          if (pending) yield pending;
+        },res);
+      } else if(upstream.body)await pipeline(Readable.fromWeb(upstream.body),res);else res.end();
       if(endpoint==='responses'&&upstream.status>=200&&upstream.status<300)void this.routeEvidence.recordTurn({threadId:req.headers['thread-id'],turnId:nativeTurnId(req.headers),providerId:routeId,model}).catch(()=>{});
     }catch{if(!res.destroyed)this.error(res,502,'Provider request failed. Check the connection and keep Pawprint running.');}
     finally{clearTimeout(timeout);this.requests.delete(controller);req.off('aborted',stop);res.off('close',stop);}

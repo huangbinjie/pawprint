@@ -121,12 +121,12 @@ test('native pet menu and independent Codex Provider form preserve current login
     expect(await app.evaluate(()=>globalThis.accountNotificationSettings)).toEqual(['x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=studio.binmax.pawprint']);
     expect(await readFile(path.join(codexHome,'config.toml'),'utf8')).toBe(config);
     await expect(panel.getByRole('switch',{name:'保留 Dot 等账号服务',exact:true})).toHaveCount(0);
-    await home.locator('.codex-tabs').getByRole('button',{name:'会话与提醒',exact:true}).click();
+    await home.locator('.assistant-nav').getByRole('button',{name:'会话与提醒',exact:true}).click();
     const titleToggle=home.getByRole('switch',{name:'Provider 标题标注',exact:true});
     await expect(titleToggle).toHaveAttribute('aria-checked','true');
     await titleToggle.click();await expect(titleToggle).toHaveAttribute('aria-checked','false');
     await titleToggle.click();await expect(titleToggle).toHaveAttribute('aria-checked','true');
-    await home.locator('.codex-tabs').getByRole('button',{name:'连接与 Provider',exact:true}).click();
+    await home.locator('.assistant-nav').getByRole('button',{name:'连接与 Provider',exact:true}).click();
     await panel.getByRole('button',{name:'添加 Provider',exact:true}).click();
     const modal=home.getByRole('dialog');
     await modal.getByLabel('Provider 名称',{exact:true}).fill('Desktop test provider');await modal.getByLabel('Base URL',{exact:true}).fill('https://example.com/v1');await modal.getByLabel('模型',{exact:true}).fill('test-model');await modal.getByLabel('API Key',{exact:true}).fill('dummy-desktop-test-key');
@@ -230,13 +230,13 @@ test('Codex hub groups provider tokens, keeps unknown prices explicit and hides 
  for(const [n,name,provider] of [[1,'Official recorded chat','openai'],[2,'Custom recorded chat','custom-demo'],[3,'Unknown recorded chat',null]])db.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?)').run(`01a0f1ea-4534-7651-b950-${String(n).padStart(12,'0')}`,name,'/PRIVATE_PATH',provider,'same-model',n,'cli',0,'PRIVATE_PROMPT');db.close();
  const app=await electron.launch({args:['.'],env:{...process.env,PAWPRINT_TEST_MODE:'1',PAWPRINT_TEST_DATA:profile,PAWPRINT_TEST_CODEX_HOME:codex}});
  try{
-  const home=await openCodex(app);await expect(home.getByRole('heading',{name:'Codex 助手',exact:true})).toBeVisible();
+  const home=await openCodex(app);await expect(home.getByRole('heading',{name:'连接与 Provider',exact:true})).toBeVisible();
   await expect(home.getByLabel('API Key',{exact:true})).not.toBeVisible();
   await expect(home.getByText(path.join(codex,'config.toml'),{exact:true})).not.toBeVisible();
   const sources=home.locator('.codex-session-sources');await sources.locator('summary').click();await expect(sources.locator('li')).toHaveCount(3);
   await expect(sources.locator('li').filter({hasText:'Custom recorded chat'})).toContainText('示例连接');await expect(sources.locator('li').filter({hasText:'Official recorded chat'})).toContainText('ChatGPT / OpenAI');await expect(sources.locator('li').filter({hasText:'Unknown recorded chat'})).toContainText('来源未确认');await expect(sources).not.toContainText('PRIVATE');
-  await home.locator('.codex-tabs').getByRole('button',{name:'会话与提醒',exact:true}).click();await expect(home.getByText('例如：[我的 API] 项目讨论',{exact:true})).toBeVisible();
-  await home.locator('.codex-tabs').getByRole('button',{name:'用量与额度',exact:true}).click();
+  await home.locator('.assistant-nav').getByRole('button',{name:'会话与提醒',exact:true}).click();await expect(home.getByText('例如：[我的 API] 项目讨论',{exact:true})).toBeVisible();
+  await home.locator('.assistant-nav').getByRole('button',{name:'用量与额度',exact:true}).click();
   const rows=home.locator('.codex-usage-grid article');await expect(rows).toHaveCount(3);
   await expect(rows.filter({has:home.getByRole('heading',{name:'ChatGPT / OpenAI',exact:true})})).toContainText('1K tokens');
   const custom=rows.filter({has:home.getByRole('heading',{name:'示例连接',exact:true})});await expect(custom).toContainText('2K tokens');await expect(custom).toContainText('$0.02');
@@ -247,7 +247,7 @@ test('Codex hub groups provider tokens, keeps unknown prices explicit and hides 
   await expect(walletCustom).toBeVisible();await expect(walletCustom).toContainText('$0.02');await expect(walletCustom.locator('.usage-pending')).toHaveCount(0);
   await expect(home.locator('.usage-provider').getByText('custom-demo',{exact:true})).toHaveCount(0);
   await openCodex(app,'advanced');
-  await home.locator('.codex-tabs').getByRole('button',{name:'高级设置',exact:true}).click();await expect(home.getByText(path.join(codex,'config.toml'),{exact:true})).not.toBeVisible();
+  await home.locator('.assistant-nav').getByRole('button',{name:'高级设置',exact:true}).click();await expect(home.getByText(path.join(codex,'config.toml'),{exact:true})).not.toBeVisible();
   await home.getByText('查看本机路径',{exact:true}).first().click();await expect(home.getByText(path.join(codex,'config.toml'),{exact:true})).toBeVisible();
  }finally{await app.close();await rm(root,{recursive:true,force:true});}
 });
@@ -288,4 +288,41 @@ test('official forwarding uses Electron networking and returns decoded responses
   expect(seen).toHaveLength(2);expect(seen[1].authorization).toBe('Bearer dummy-native-login');expect(seen[1]['chatgpt-account-id']).toBe('dummy-account');expect(seen[1]['content-encoding']).toBeUndefined();
   expect(JSON.parse(bodies[1])).toEqual({model:'gpt-6.1-sol',input:'本机隔离测试'});expect(Number(seen[1]['content-length'])).toBe(Buffer.byteLength(bodies[1]));
  }finally{await app.close();server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});}
+});
+
+test('edit a provider without exposing its key and save instructions for new sessions',async({},info)=>{
+  const root=await mkdtemp(path.join(os.tmpdir(),'paw-edit-'));
+  const profile=path.join(root,'profile'),codex=path.join(root,'codex');
+  await seedMatureCompanion(profile);
+  await mkdir(codex);
+  const file=path.join(codex,'AGENTS.md');
+  await writeFile(file,'Original instructions');
+  const id='pawprint_'+'1'.repeat(32);
+  const providers=[{id,name:'Demo',model:'demo',baseUrl:'https://example.com/v1'}];
+  await writeFile(path.join(profile,'codex-accounts.json'),JSON.stringify({providers}));
+  const app=await electron.launch({args:['.'],env:{...process.env,PAWPRINT_TEST_MODE:'1',PAWPRINT_TEST_DATA:profile,PAWPRINT_TEST_CODEX_HOME:codex}});
+  try{
+    const page=await openCodex(app);
+    await page.getByRole('button',{name:'编辑 Demo'}).click();
+    const dialog=page.locator('dialog[open]');
+    await expect(dialog.getByLabel('API Key')).toHaveValue('');
+    await dialog.getByLabel('Provider 名称').fill('Renamed');
+    await dialog.getByLabel('模型',{exact:true}).fill('new-model');
+    await page.screenshot({path:info.outputPath('edit.png')});
+    await dialog.getByRole('button',{name:'保存 Provider'}).click();
+    await expect(page.getByRole('button',{name:'编辑 Renamed'})).toBeVisible();
+    const saved=JSON.parse(await readFile(path.join(profile,'codex-accounts.json'),'utf8'));
+    expect(saved.providers).toEqual([{...providers[0],name:'Renamed',model:'new-model'}]);
+    await page.locator('.codex-accounts').getByRole('button',{name:'全局指令'}).click();
+    const editor=page.getByLabel('全局提示词');
+    await expect(editor).toHaveValue('Original instructions');
+    await editor.fill('默认使用中文回答。\n修改后运行相关测试。');
+    await page.getByRole('button',{name:'保存全局指令'}).click();
+    await expect(page.getByRole('status')).toContainText('已保存');
+    expect(await readFile(file+'.pawprint.bak','utf8')).toBe('Original instructions');
+    await page.locator('.assistant-nav').getByText('工作台',{exact:true}).click();
+    await page.locator('.assistant-nav').getByText('全局指令',{exact:true}).click();
+    await expect(editor).toHaveValue('默认使用中文回答。\n修改后运行相关测试。');
+    await page.screenshot({path:info.outputPath('instructions.png')});
+  } finally {await app.close();await rm(root,{recursive:true,force:true});}
 });

@@ -1,3 +1,4 @@
+import {noticeStyles} from './context-alerts.mjs';
 import { validPlayState } from './play.mjs';
 import { validWorkState } from './work.mjs';
 import { validCompanionProfile } from "./personality.mjs";
@@ -115,6 +116,13 @@ export function validateState(state) {
   if (state.companionNotes !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(state.companionNotes?.date || "") || !Number.isInteger(state.companionNotes.count) || state.companionNotes.count < 0 || state.companionNotes.count > 2 || !Number.isFinite(state.companionNotes.lastAt))) throw new Error("Invalid companion initiative history");
   if ((state.settings.workReminder!==undefined && !["quiet","sound","system"].includes(state.settings.workReminder)) || (state.settings.workDnd!==undefined && typeof state.settings.workDnd!=="boolean")) throw new Error("Invalid work reminders");
   if((state.settings.attentionEnabled!==undefined&&typeof state.settings.attentionEnabled!=='boolean'))throw new Error('Invalid client helper settings');
+  if (state.settings.contextNoticeStyle!==undefined && !noticeStyles.includes(state.settings.contextNoticeStyle)) throw new Error('Invalid context notice style');
+  const limits = state.settings.providerContextLimits;
+  if (limits !== undefined && (!limits || typeof limits !== 'object' || Array.isArray(limits) ||
+    Object.values(limits).some(n => !Number.isSafeInteger(n) || n <= 0))) throw new Error('Invalid context limits');
+  const retry=state.settings.gatewayRetry;
+  if(retry!==undefined && (typeof retry?.enabled!=='boolean' || !Number.isInteger(retry.seconds) || retry.seconds<1 ||
+    retry.seconds>2147483 || !Number.isSafeInteger(retry.limit) || retry.limit<0)) throw new Error('Invalid HTTP 502 retry settings');
   if(state.settings.capacityRetryEnabled!==undefined&&typeof state.settings.capacityRetryEnabled!=='boolean')throw new Error('Invalid capacity retry setting');
   if(state.settings.quotaGuardEnabled!==undefined&&typeof state.settings.quotaGuardEnabled!=='boolean')throw new Error('Invalid quota guard setting');
   if(state.settings.quotaGuardThreshold!==undefined&&(!Number.isInteger(state.settings.quotaGuardThreshold)||state.settings.quotaGuardThreshold<0||state.settings.quotaGuardThreshold>100))throw new Error('Invalid quota guard threshold');

@@ -1,3 +1,4 @@
+import {contextNotice} from '../core/context-alerts.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import http from 'node:http';import path from 'node:path';import os from 'node:os';
 import {zstdCompressSync,gzipSync,deflateSync,brotliCompressSync,zstdDecompressSync,gunzipSync,inflateSync,brotliDecompressSync} from 'node:zlib';
@@ -255,4 +256,90 @@ test('an uninitialized or failed binding load cannot fall through to the URL pro
  await assert.rejects(bridge.prepareBindings({directory,currentProviderId:id,requireExisting:true}),/停止转发/);await check();
  await writeFile(bridge.bindings.file,'invalid bindings');
  await assert.rejects(bridge.prepareBindings({directory,currentProviderId:id,requireExisting:true}),/停止转发/);await check();
+});
+
+test('502 retries are silent within one chat request and preserve body, key and request ID',async t=>{
+  let count=0;
+  const {bridge,seen}=await setup(t,(_,res)=>{
+    if(++count<=5){res.writeHead(502,{'x-failed':'yes'});res.end('gateway error');return;}
+    res.writeHead(200,{'content-type':'text/event-stream'});res.end('data: success\n\n');
+  });
+  assert.deepEqual(bridge.gatewayRetry(),{enabled:true,seconds:5,limit:0});
+  bridge.gatewayRetry=()=>({enabled:true,seconds:0.005,limit:0});
+  const result=await fetch(bridge.baseUrl(id)+'/responses',{method:'POST',headers:{'x-request-id':'same'},body:'{"model":"original","input":"hello"}'});
+  assert.equal(result.status,200);
+  assert.equal(result.headers.has('x-failed'),false);
+  assert.equal(await result.text(),'data: success\n\n');
+  assert.equal(seen.length,6);
+  for(const req of seen){
+    assert.equal(req.headers.authorization,'Bearer THIRD_PARTY_KEY');
+    assert.equal(req.headers['x-request-id'],'same');
+    assert.equal(req.body,seen[0].body);
+  }
+});
+
+test('502 retry limit forwards the final error; other status codes, disabled retries and compact pass through',async t=>{
+  let status=502,count=0;
+  const {bridge}=await setup(t,(_,res)=>{res.writeHead(status);res.end('attempt '+(++count));});
+  bridge.gatewayRetry=()=>({enabled:true,seconds:0.002,limit:3});
+  async function post(endpoint='responses'){
+    const result=await fetch(bridge.baseUrl(id)+'/'+endpoint,{method:'POST',body:'{}'});
+    assert.equal(result.status,status);
+    return result.text();
+  }
+  assert.equal(await post(),'attempt 4');
+  assert.equal(await post('responses/compact'),'attempt 5');
+  status=429;assert.equal(await post(),'attempt 6');
+  status=502;bridge.gatewayRetry=()=>({enabled:false});
+  assert.equal(await post(),'attempt 7');
+});
+
+test('disconnecting during the 502 delay stops the pending retry',async t=>{
+  const {bridge,seen}=await setup(t,(_,res)=>{res.writeHead(502);res.end();});
+  const controller=new AbortController();
+  let waiting;
+  const ready=new Promise(resolve=>waiting=resolve);
+  bridge.gatewayRetry=()=>{waiting();return {enabled:true,seconds:0.15,limit:0};};
+  const result=fetch(bridge.baseUrl(id)+'/responses',{method:'POST',body:'{}',signal:controller.signal});
+  await ready;controller.abort();
+  await assert.rejects(result,{name:'AbortError'});
+  await new Promise(resolve=>setTimeout(resolve,200));
+  assert.equal(seen.length,1);
+});
+
+test('context footer survives final output, skips commentary, and is removed only from assistant history',async t=>{
+  const threadId='01a0f1ea-4534-7651-b950-000000000010',turnId='01a0f1ea-4534-7651-b950-000000000011';
+  const headers={'thread-id':threadId,'x-codex-turn-metadata':JSON.stringify({thread_id:threadId,turn_id:turnId})};
+  const note=contextNotice({input:312672,limit:250000},'zh','quote');
+  const item={id:'msg_real',role:'assistant',type:'message',phase:'final_answer',content:[{type:'output_text',text:'原始答案'}]};
+  const frame=message=>'data: '+JSON.stringify({type:'response.output_item.done',item:message})+'\r\n\r\n';
+  const progress=frame({...item,phase:'commentary'});
+  let body=progress,failed=true,notices=0;
+  const {bridge,seen}=await setup(t,(_,res)=>{
+    res.writeHead(failed?429:200,{'content-type':'text/event-stream','content-length':Buffer.byteLength(body)});
+    const bytes=Buffer.from(body),split=bytes.lastIndexOf('原始')+1;
+    res.write(bytes.subarray(0,split));setImmediate(()=>res.end(bytes.subarray(split)));
+  });
+  bridge.chatNotice=(thread,provider)=>{
+    assert.equal(thread,threadId);assert.equal(provider,id);
+    return ()=>{notices++;return note;};
+  };
+  const post=(input=[],extra=headers)=>fetch(bridge.baseUrl(id)+'/responses',{method:'POST',headers:extra,body:JSON.stringify({input,stream:true})});
+  assert.equal((await post()).status,429);
+  failed=false;
+  assert.equal(await (await post()).text(),progress);
+  body+=frame(item);
+  assert.equal(await (await post([],{})).text(),body);
+  assert.equal(notices,0);
+  const response=await post();
+  assert.equal(response.headers.has('content-length'),false);
+  const data=await response.text();
+  assert.ok(data.startsWith(progress));
+  assert.equal(notices,1);
+  const marked=JSON.parse(data.slice(progress.length+6)).item;
+  assert.equal(marked.content[0].text,'原始答案\n\n---\n\n'+note);
+  const quoted={...marked,role:'user'};
+  const legacy={...item,id:'msg_pawprint_context_'+'1'.repeat(32),phase:'commentary'};
+  await (await post([marked,legacy,quoted])).text();
+  assert.deepEqual(JSON.parse(seen.at(-1).body).input,[item,quoted]);
 });

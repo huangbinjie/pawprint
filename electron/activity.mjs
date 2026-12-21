@@ -45,7 +45,8 @@ export function activityHeader(line) {
   } catch { return {}; }
 }
 export class ActivityTracker {
-  constructor({ since, topics = false }) {
+  constructor({ since, topics = false, onUsage }) {
+    this.onUsage = onUsage;
     this.since = since; this.topics = topics; this.turns = new Map(); this.seen = new Set();
     this.sessions = new Map(); this.uncertain = new Map(); this.outcomes = new Map();
     this.recent = new Map(); this.event = null; this.sequence = 0; this.observation = 0;
@@ -95,20 +96,41 @@ export class ActivityTracker {
       this.uncertain.delete(key);this.uncertain.set(next||source,{...t,threadId:next});
     }
   }
-  consume(line, source, now) {
+  consume(line, source, now, cursor) {
+    if (cursor && /"type"\s*:\s*"turn_context"/.test(line)) {
+      let item;
+      try { item = JSON.parse(line); } catch { return; }
+      if (item.type === 'turn_context') {
+        cursor.model = item.payload?.model;
+        cursor.turnId = item.payload?.turn_id;
+        return;
+      }
+    }
     if (!/"type"\s*:\s*"event_msg"/.test(line)) return;
     const userMessage = /"type"\s*:\s*"(?:user_message|UserMessage)"/.test(line);
     if (userMessage && !this.topics) return;
-    if (!userMessage && !/"type"\s*:\s*"(?:task_started|task_complete|turn_aborted|token_count)"/.test(line)) return;
+    if (!userMessage && !/"type"\s*:\s*"(?:task_started|task_complete|turn_aborted|token_count|thread_settings_applied)"/.test(line)) return;
     let record; try { record = JSON.parse(line); } catch { return; }
     if (record.type !== 'event_msg') return;
     const p = record.payload, at = Date.parse(record.timestamp);
     if (!p || !Number.isFinite(at) || at < this.since || at > now + 10000 || now - at > LIVE_FOR) return;
+    if (cursor && p.type === 'thread_settings_applied') {
+      cursor.model = (p.settings ?? p).model ?? cursor.model;
+      return;
+    }
     const order=++this.observation;
     const validTurn = typeof p.turn_id === 'string' && p.turn_id.length > 0 && p.turn_id.length <= 180;
     const threadId = this.sessions.get(source) || null, sessionKey = threadId || source;
+    if (cursor && threadId && p.type === 'token_count') {
+      const input = p.info?.last_token_usage?.input_tokens;
+      if (Number.isSafeInteger(input) && input > 0) {
+        const model = typeof cursor.model === 'string' && cursor.model.length <= 160 ? cursor.model : null;
+        this.onUsage?.({threadId, turnId:validTurn ? p.turn_id : cursor.turnId, model, input, at});
+      }
+    }
     const key = `${sessionKey}:${p.turn_id}`;
     if (p.type === 'task_started' && validTurn) {
+      if (cursor) cursor.turnId = p.turn_id;
       if (this.seen.has(key)) return;
       this.seen.add(key); if (this.seen.size > 512) this.seen.delete(this.seen.values().next().value);
       for (const [id,t] of this.turns) if (t.sessionKey === sessionKey) this.turns.delete(id);
@@ -193,10 +215,12 @@ export class ActivityTracker {
 
 // Read only appended data in recent session files. No transcript or cursor is persisted.
 export class CodexActivity {
-  constructor({ onChange, onAttention, onTurn, now = Date.now }) {
+  constructor({ onChange, onAttention, onTurn, onUsage, onRecentUsage, now = Date.now }) {
     this.onChange = onChange;
     this.onAttention=onAttention;
     this.onTurn=onTurn;
+    this.onRecentUsage=onRecentUsage;
+    this.onUsage=onUsage;
     this.now = now;
     this.cursors = new Map();
     this.config = null;
@@ -250,7 +274,7 @@ export class CodexActivity {
     this.enabled = !!enabled;
     this.cursors.clear();
     this.inventoryAt = null;
-    this.tracker = new ActivityTracker({ since: this.now(), topics });
+    this.tracker = new ActivityTracker({ since: this.now(), topics, onUsage:this.onUsage });
     this.publish({ enabled: this.enabled, status: enabled ? "connecting" : "off", activeCount: 0, event: null });
     if (!enabled) return;
     await this.poll(true);
@@ -338,7 +362,7 @@ export class CodexActivity {
         if (info.size === cursor.offset) continue;
         if (info.size - cursor.offset > 4 * CHUNK) {
           cursor.offset = info.size - CHUNK;
-          cursor.pending = ""; cursor.discard = true; cursor.decoder = new StringDecoder("utf8");
+          cursor.model = cursor.turnId = null; cursor.pending = ""; cursor.discard = true; cursor.decoder = new StringDecoder("utf8");
           this.tracker.forget(file, this.now(), true); this.tracker.bind(file,cursor.header?.threadId); cursor.ordinal=null; // Unknown gap must not produce a success animation.
         }
         const handle = await open(file, "r");
@@ -363,7 +387,7 @@ export class CodexActivity {
               const inheritedByTime=cursor.header?.forkAt!=null && Number.isFinite(recordAt) && recordAt<cursor.header.forkAt;
               if(!inheritedByTime && (cursor.ordinal===null || cursor.header?.historyStart==null || cursor.ordinal>=cursor.header.historyStart)) {
                 this.tracker.attentionRecord(cursor.pending,file,this.now());
-                const turn=this.tracker.consume(cursor.pending,file,this.now());
+                const turn=this.tracker.consume(cursor.pending,file,this.now(),cursor);
                 if(turn&&cursor.header?.forkAt==null&&cursor.header?.historyStart==null)this.onTurn?.(turn);
               }
             }
@@ -377,7 +401,38 @@ export class CodexActivity {
           const recovered=[];
           for(const {file,info} of files){
             if(this.now()-info.mtimeMs>CAPACITY_RECOVERY_FOR)continue;
-            try{const size=Math.min(info.size,512*1024),handle=await open(file,'r'),buffer=Buffer.alloc(size);try{const {bytesRead}=await handle.read(buffer,0,size,info.size-size),threadId=this.cursors.get(file)?.header?.threadId;let latest=null;for(const line of buffer.subarray(0,bytesRead).toString('utf8').split('\n')){if(!line)continue;try{const event=capacityTurn(JSON.parse(line),threadId,Date.now());if(event)latest=event;}catch{}}if(latest?.threadId&&latest.type==='task_started')recovered.push({...latest,source:file});else if(latest?.threadId&&latest.type==='task_complete'&&latest.errorCode==='server_overloaded')recovered.push({...latest,type:'task_started',failed:false,errorCode:undefined,source:file},{...latest,source:file});}finally{await handle.close();}}catch{}
+            const cursor=this.cursors.get(file);
+            const threadId=cursor?.header?.threadId;
+            if (!threadId) continue;
+            const size=Math.min(info.size,512*1024);
+            const buffer=Buffer.alloc(size);
+            let latest=null,usage=null;
+            try {
+              const handle=await open(file,'r');
+              try {
+                const {bytesRead}=await handle.read(buffer,0,size,info.size-size);
+                for(const line of buffer.subarray(0,bytesRead).toString('utf8').split('\n')){
+                  if (!line) continue;
+                  let record;
+                  try { record=JSON.parse(line); } catch { continue; }
+                  if(record?.type==='turn_context'){
+                    cursor.model=record.payload?.model;
+                    cursor.turnId=record.payload?.turn_id;
+                  }
+                  if (record?.type==='event_msg' && record.payload?.type==='token_count') {
+                    const input=record.payload.info?.last_token_usage?.input_tokens;
+                    if (Number.isSafeInteger(input) && input>0)
+                      usage={threadId,turnId:record.payload.turn_id||cursor.turnId,input,at:Date.parse(record.timestamp)};
+                  }
+                  const event=capacityTurn(record,threadId,Date.now());
+                  if(event) latest=event;
+                }
+              } finally { await handle.close(); }
+            } catch { continue; }
+            if (usage?.turnId && cursor.header.forkAt==null && cursor.header.historyStart==null) this.onRecentUsage?.(usage);
+            if(latest?.type==='task_started') recovered.push({...latest,source:file});
+            else if(latest?.type==='task_complete' && latest.errorCode==='server_overloaded')
+              recovered.push({...latest,type:'task_started',failed:false,errorCode:undefined,source:file},{...latest,source:file});
           }
           for(const event of recovered.slice(-16)){
             if(event.type==='task_started')this.tracker.recoverTurn(event,event.source||null,this.now());

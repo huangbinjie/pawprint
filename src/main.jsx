@@ -9,3 +9,4 @@ if (window.location.hash === "#floating" || window.location.hash.startsWith("#gu
 
 if (["#workmini","#worknote","#petcontrols","#clientsetup"].includes(window.location.hash)) document.documentElement.classList.add("is-work-satellite");
 createRoot(document.getElementById("root")).render(<React.StrictMode><App /></React.StrictMode>);
+import "./studio.css";

@@ -1,3 +1,4 @@
+import {contextLimits} from './context-alerts.mjs';
 import {defaultSettings} from './defaults.mjs';
 import { playTransition } from './play.mjs';
 import { workTransition } from './work.mjs';
@@ -290,6 +291,15 @@ export function transition(current, command, { now, rng, id }) {
     case "float":
       state.settings.floating = Boolean(command.value);
       break;
+    case 'context-limits':
+      state.settings.providerContextLimits = contextLimits(command.rows);
+      if (command.style) state.settings.contextNoticeStyle=command.style;
+      break;
+    case 'gateway-retry': {
+      const {enabled,seconds,limit}=command;
+      state.settings.gatewayRetry={enabled,seconds,limit};
+      break;
+    }
     case 'capacity-retry':
       if(typeof command.enabled!=='boolean')throw new Error('请选择有效的自动重试设置。');
       state.settings.capacityRetryEnabled=command.enabled;

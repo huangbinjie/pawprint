@@ -53,7 +53,7 @@ export function patchConfig(text, provider, baseline, providers = provider ? [pr
     ? `model = ${q(provider.model)}\nmodel_provider = ${q(dotCompatible?'openai':provider.id)}\n`+(dotCompatible?`openai_base_url = ${q(identityBridge.baseUrl(provider.id))}\n`:(baseline.openai_base_url||''))
     : keys.map(k => k==='openai_base_url'&&identityBridge?.sessionRouting?`openai_base_url = ${q(identityBridge.baseUrl('openai'))}\n`:baseline[k] || '').join('');
   // Keep provider definitions available for existing chats across live switches.
-  const definitions = providers.map(p => `[model_providers.${p.id}]\nname = ${q(p.name)}\nbase_url = ${q(identityBridge?identityBridge.baseUrl(p.id):p.baseUrl)}\nwire_api = "responses"\n`+(identityBridge?'requires_openai_auth = true\nsupports_websockets = false\n':`[model_providers.${p.id}.auth]\ncommand = "/usr/bin/security"\nargs = ["find-generic-password", "-s", ${q(KEYCHAIN_SERVICE)}, "-a", ${q(p.id)}, "-w"]\ntimeout_ms = 30000\nrefresh_interval_ms = 0\n`)).join('');
+  const definitions = providers.map(p => `[model_providers.${p.id}]\nname = ${q(p.name)}\nbase_url = ${q(identityBridge?identityBridge.baseUrl(p.id):p.baseUrl)}\nwire_api = "responses"\n`+(identityBridge?'requires_openai_auth = true\nsupports_websockets = false\n':`[model_providers.${p.id}.auth]\ncommand = "/usr/bin/security"\nargs = ["find-generic-password", "-s", ${q(KEYCHAIN_SERVICE)}, "-a", ${q(p.keyId || p.id)}, "-w"]\ntimeout_ms = 30000\nrefresh_interval_ms = 0\n`)).join('');
   const block = definitions ? `${START}\n${definitions}${END}\n` : '';
   const result = root + body + (block ? (body.endsWith('\n') ? '' : '\n') + block : '');
   const after = parse(result);
@@ -191,14 +191,63 @@ export class CodexAccounts {
     try { await this.save(); } catch (e) { this.state.providers.pop(); await this.keychain.remove(provider.id); throw e; }
     return this.status();
   }); }
+  edit(input) { return this.serial(async () => {
+    this.supported();
+    await this.load();
+    const old = this.state.providers.find(p => p.id === input?.id);
+    if (!old) fail('Provider 不存在。');
+    const updated = { ...old, ...validateProvider(input) };
+    if (updated.baseUrl !== old.baseUrl && !input.apiKey) fail('修改 Base URL 时请重新输入 API Key。');
+    const { selected } = await this.status();
+    const providers = this.state.providers.map(p => p === old ? updated : p);
+    // Stage a replacement separately so a live request never pairs a new URL with the old key.
+    if (input.apiKey) {
+      updated.keyId = 'pawprint_' + randomUUID().replaceAll('-', '');
+      await this.keychain.set(updated.keyId, input.apiKey);
+    }
+    try {
+      if (this.state.managed || selected === old.id) {
+        await this.applySelection(selected, providers, undefined, selected !== old.id || old.model === updated.model);
+      } else {
+        this.state.providers = providers;
+        await this.save();
+      }
+    } catch (error) {
+      await this.load();
+      this.configureBridge();
+      if (input.apiKey && !this.state.providers.some(p => p.keyId === updated.keyId)) await this.keychain.remove(updated.keyId);
+      throw error;
+    }
+    this.configureBridge();
+    if (input.apiKey) await this.keychain.remove(old.keyId || old.id);
+    return this.status();
+  }); }
+  instructions(input) { return this.serial(async () => {
+    let file = path.join(this.directory, 'AGENTS.override.md');
+    await regular(file);
+    let text = await optional(file);
+    if (!text.trim()) {
+      file = path.join(this.directory, 'AGENTS.md');
+      await regular(file);
+      text = await optional(file);
+    }
+    const revision = createHash('sha256').update(file).update(text).digest('hex');
+    if (!input) return { file, text, revision };
+    if (input.revision !== revision) fail('全局指令已在外部修改，请重新加载后再保存。');
+    if (typeof input.text !== 'string' || input.text.includes('\0')) fail('请输入有效的全局指令。');
+    await mkdir(this.directory, {recursive:true, mode:0o700});
+    if (text) await atomic(file + '.pawprint.bak', text);
+    await atomic(file, input.text);
+  }); }
   remove(id) { return this.serial(async () => {
     this.supported(); await this.load();
-    if (!this.state.providers.some(p => p.id === id)) fail('Provider 不存在。');
+    const removed = this.state.providers.find(p => p.id === id);
+    if (!removed) fail('Provider 不存在。');
     const previousProviders = this.state.providers, selected = (await this.status()).selected;
     const providers = previousProviders.filter(p => p.id !== id);
     if (selected === id || this.state.managed) await this.applySelection(selected === id ? 'openai' : selected, providers);
     else { this.state.providers = providers; await this.save(); }
-    try { await this.keychain.remove(id); }
+    try { await this.keychain.remove(removed.keyId || id); }
     catch (error) {
       // Keep the entry available for retry when Keychain deletion is refused.
       if (this.state.managed) await this.applySelection(selected, previousProviders);
@@ -238,7 +287,7 @@ export class CodexAccounts {
   async applySelection(id, providers,reviewId,preserveModel=false) {
     const provider = id === 'openai' ? null : providers.find(p => p.id === id);
     if (id !== 'openai' && !provider) fail('Provider 不存在。');
-    if (provider) await this.keychain.get(id);
+    if (provider) await this.keychain.get(provider.keyId || id);
     await this.refreshModelList();
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const lock = path.join(this.directory, '.pawprint-account-lock');
@@ -274,7 +323,6 @@ export class CodexAccounts {
         await bridge.prepareBindings({directory:this.directory,currentProviderId:selectedProvider(doc,this.state),requireExisting:this.state.identityBridgeVersion===2});
         this.state.officialBaseUrl=officialBaseUrl;
       }
-      this.configureBridge(providers);
       const after = patchConfig(before, preserveModel&&provider&&typeof doc.model==='string'?{...provider,model:doc.model}:provider, this.state.baseline, providers,bridge,true);
       const managed={roots:roots(after),block:split(after).block,selected:id};
       if (after === before) { this.state.providers = providers;this.state.identityBridgeVersion=bridge?(bridge.sessionRouting?2:1):0;this.state.managed=managed; await this.save();this.configureBridge(providers); return await this.finishSelection(id,after); }

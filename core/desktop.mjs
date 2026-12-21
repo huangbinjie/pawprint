@@ -7,7 +7,7 @@ export function desktopUpgrade(state) {
   const old = state.settings;
   const settings = {
     ...defaultSettings(old),
-    ...(old.desktopShellVersion !== 1 ? { floating: true, desktopShellVersion: 1 } : {}),
+    ...(old.desktopShellVersion !== 1 ? { desktopShellVersion: 1 } : {}),
     idleEnabled: typeof old.idleEnabled === 'boolean' ? old.idleEnabled : true,
     idleToys: typeof old.idleToys === 'boolean' ? old.idleToys : true,
   };

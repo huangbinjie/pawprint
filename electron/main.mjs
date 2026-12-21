@@ -1,3 +1,5 @@
+import {readTurnRoutes} from './codex-route-evidence.mjs';
+import {ContextUsage} from '../core/context-alerts.mjs';
 import {CodexProviderTitles} from "./codex-provider-titles.mjs";
 import {CodexAccounts,MacKeychain} from "./codex-accounts.mjs";
 import {CodexIdentityBridge} from './codex-identity-bridge.mjs';
@@ -76,6 +78,7 @@ app.setPath(
     ? process.env.PAWPRINT_TEST_DATA
     : path.join(app.getPath("appData"), "Pawprint"),
 );
+const contextUsage = new ContextUsage();
 let attentionBridge,approvalObserver,attentionBubbleEvent,capacityRetry,clientBackground;
 let codexAccounts, codexAccountsPromise, providerTitles,identityBridge;
 let codexProviderNames = {};
@@ -152,6 +155,8 @@ function snapshot() {
     setupGuide:setupGuideValue,
     controlsRevealed:petControlsRevealed,
     attention:attentionBridge ? {...attentionBridge.snapshot(),approval:approvalObserver?.snapshot()} : {status:"off",supported:process.platform==="darwin",lastEventAt:null},
+    contextProviders:{openai:'ChatGPT / OpenAI',...Object.fromEntries((codexAccounts?.state.providers || []).map(p=>[p.id,p.name]))},
+    contextUsage:[...contextUsage.recent.values()].reverse(),
     capacityRetry:capacityRetry?.snapshot(),
     lan: lan?.auth
       ? lan.snapshot()
@@ -199,6 +204,7 @@ function createHome(section) {
   if (store?.state && !quitting)
     void enqueue(() => mutate({ type: "visit" })).catch(() => {});
   const target = [
+    "dashboard", "context", "instructions", "manager", "sessions", "wallet", "companion", "retry", "skins", "advanced",
     "home",
     "usage",
     "collection",
@@ -227,7 +233,7 @@ function createHome(section) {
     height: 850,
     minWidth: 1030,
     minHeight: 730,
-    backgroundColor: "#F8F7F2",
+    backgroundColor: "#f7f8fa",
     ...(process.platform === "darwin" ? {
       titleBarStyle: "hiddenInset",
       trafficLightPosition: { x: 22, y: 23 },
@@ -253,7 +259,7 @@ function createHome(section) {
     home.webContents.once("did-finish-load", () =>
       home?.webContents.send("paw:navigate", target),
     );
-  load(home, target || "home");
+  load(home, target || "dashboard");
 }
 async function openClient() {
   if (process.platform !== "darwin")
@@ -442,7 +448,13 @@ async function getCodexAccounts() {
   const directory = managedCodexHome();
   if (!codexAccountsPromise) codexAccountsPromise = (async () => {
     const keychain=new MacKeychain();
-    identityBridge=process.platform==='darwin'?new CodexIdentityBridge({dataDirectory:app.getPath('userData'),keychain,officialFetchImpl:officialRequester(electronNet.fetch.bind(electronNet)),onRoute:()=>{void providerTitles?.refresh();},shouldBlock:shouldBlockQuotaRequest}):null;
+    identityBridge=process.platform==='darwin'?new CodexIdentityBridge({dataDirectory:app.getPath('userData'),keychain,officialFetchImpl:officialRequester(electronNet.fetch.bind(electronNet)),onRoute:()=>{void providerTitles?.refresh();},shouldBlock:shouldBlockQuotaRequest,gatewayRetry:()=>store.state.settings.gatewayRetry,
+      chatNotice:(threadId,providerId)=>{
+        const row=contextUsage.recent.get(threadId);
+        if(row?.chatPending && row.providerId===providerId && !store.state.settings.workDnd)
+          return ()=>!store.state.settings.workDnd && contextUsage.takeChatNotice(threadId,providerId,language(),store.state.settings.contextNoticeStyle);
+      }}):null;
+    if (identityBridge) identityBridge.routeEvidence.turns=await readTurnRoutes(app.getPath('userData'));
     const manager = new CodexAccounts({directory, dataDirectory: app.getPath('userData'),keychain,identityBridge,refreshClient:refreshCodexProviderIndicator,onSelection:updateCodexTrayConnection});
     await manager.load();codexAccounts=manager;
     updateCodexTrayConnection(await manager.status());
@@ -491,14 +503,11 @@ function menuTemplate() {
   const q = quotaPresentation(quota?.snapshot(), store.state.settings.quotaWindow, Date.now(), language(),codexTrayConnection);
   const waiting=store.state.settings.attentionEnabled?attentionTarget(store.state):null;
   return [
-    {
-      label: `爪印 · ${pet?.name || tr(store.state.eggs.length ? "等待孵化的蛋" : store.state.freeEggClaimed ? "伙伴在后花园休息" : "一枚等待相遇的蛋")}`,
-      enabled: false,
-    },
-    {
-      label: `宠物币 ${store.state.balance} · 可领取 ${availableReward(store.state, Date.now())}`,
-      enabled: false,
-    },
+    { label: "打开 Codex 助手", click:()=>createHome("dashboard") },
+    { label: "会话管理", click:()=>createHome("manager") },
+    { label: "会话与提醒", click:()=>createHome("sessions") },
+    { label: "用量与额度", click:()=>createHome("usage") },
+    { label: "连接与 Provider", click:()=>createHome("codex") },
     ...(updates?.snapshot().status === 'available' ? [{ label: `更新到 v${updates.snapshot().release.version}`, click: () => createHome('settings') }] : []),
     { type: "separator" },
     ...(store.state.settings.quotaEnabled ? [
@@ -519,45 +528,55 @@ function menuTemplate() {
       { label: "English", type: "radio", checked: language() === "en", click: () => menuAction(() => enqueue(() => mutate({ type: "language", value: "en" }))) },
     ] },
     { type: "separator" },
-    { label: "打开 Codex 助手", click:()=>createHome("codex") },
     { label: "Codex 账号与 Provider", enabled: process.platform === "darwin", click: () => menuAction(showCodexAccountsMenu) },
-    { label: "打开爪印小屋", click: () => createHome("home") },
-    { label: "用量与钱包", click: () => createHome("usage") },
-    { label: "基因图鉴与获取概率", click: () => createHome("genes") },
-    { label: "去后花园看看", click: () => createHome("garden") },
-    { label: "二维码宠物访问卡", click: () => createHome("nearby") },
-    { label: "附近的小屋", click: () => createHome("nearby") },
     ...(waiting?[{label:waiting.attention.kind==='approval'?'Codex 等你审批':'Codex 等你回答',click:()=>menuAction(()=>openActivitySession(waiting.threadId))}]:[]),
     { label:"工作会话与便签",click:createWorkPanel },
     { label: "返回最近 Codex 会话", enabled: validThreadId(workTarget(store.state,activity?.snapshot())?.threadId), click: () => menuAction(openActivitySession) },
     { label: "打开 Codex / ChatGPT", enabled: process.platform === "darwin", click: () => menuAction(openClient) },
     { type: "separator" },
-    {
-      label: "显示悬浮宠物",
-      type: "checkbox",
-      checked: store.state.settings.floating,
-      click: () =>
-        menuAction(() =>
-          enqueue(() =>
-            mutate({ type: "float", value: !store.state.settings.floating }),
+    { label: "偏好设置", click:()=>createHome("settings") },
+    { label: "桌面宠物", submenu: [
+      {
+        label: `爪印 · ${pet?.name || tr(store.state.eggs.length ? "等待孵化的蛋" : store.state.freeEggClaimed ? "伙伴在后花园休息" : "一枚等待相遇的蛋")}`,
+        enabled: false,
+      },
+      {
+        label: `宠物币 ${store.state.balance} · 可领取 ${availableReward(store.state, Date.now())}`,
+        enabled: false,
+      },
+      { label: "打开爪印小屋", click: () => createHome("home") },
+      { label: "宠物钱包", click: () => createHome("wallet") },
+      { label: "基因图鉴与获取概率", click: () => createHome("genes") },
+      { label: "去后花园看看", click: () => createHome("garden") },
+      { label: "二维码宠物访问卡", click: () => createHome("nearby") },
+      { label: "附近的小屋", click: () => createHome("nearby") },
+      {
+        label: "显示悬浮宠物",
+        type: "checkbox",
+        checked: store.state.settings.floating,
+        click: () =>
+          menuAction(() =>
+            enqueue(() =>
+              mutate({ type: "float", value: !store.state.settings.floating }),
+            ),
           ),
-        ),
-    },
-    {
-      label: "把宠物移回当前屏幕",
-      click: () =>
-        menuAction(async () => {
-          if (!store.state.settings.floating)
-            await enqueue(() => mutate({ type: "float", value: true }));
-          const area = screen.getDisplayNearestPoint(
-            screen.getCursorScreenPoint(),
-          ).workArea;
-          const pos = floatPosition(null, area, desktopSize());
-          idleDirector.reset(Date.now());
-          idleTargetPosition = null;
-          floating?.setPosition(pos.x, pos.y);
-        }),
-    },
+      },
+      {
+        label: "把宠物移回当前屏幕",
+        click: () =>
+          menuAction(async () => {
+            if (!store.state.settings.floating)
+              await enqueue(() => mutate({ type: "float", value: true }));
+            const area = screen.getDisplayNearestPoint(
+              screen.getCursorScreenPoint(),
+            ).workArea;
+            const pos = floatPosition(null, area, desktopSize());
+            idleDirector.reset(Date.now());
+            idleTargetPosition = null;
+            floating?.setPosition(pos.x, pos.y);
+          }),
+      },
+    ] },
     { type: "separator" },
     {
       label: "退出爪印",
@@ -626,7 +645,7 @@ function createTray(reason = "startup") {
   else trayImage = trayImage.resize({ width: 32, height: 32 });
   if (tray && !tray.isDestroyed()) tray.destroy();
   tray = new Tray(trayImage, TRAY_GUID);
-  if (process.platform === "win32") tray.on("double-click", () => createHome("home"));
+  if (process.platform === "win32") tray.on("double-click", () => createHome("dashboard"));
   trayLastReason = reason;
   if (reason !== "startup") trayRecoveries++;
   tray.setToolTip("爪印 · Pawprint");
@@ -737,6 +756,10 @@ async function mutate(command) {
     id: randomUUID,
   });
   await store.save(next);
+  if (command.type === "activity" && !command.enabled) contextUsage.recent.clear();
+  if (command.type === "context-limits") {
+    for (const row of [...contextUsage.recent.values()]) contextUsage.observe(row,next.settings.providerContextLimits);
+  }
   if (command.type === "language") home?.setTitle(tr("爪印 · Pawprint"));
   if (command.type === "pet-scale") {
     if (previewScale === next.settings.petScale) previewScale = null;
@@ -946,6 +969,32 @@ function tickIdle() {
     idleTimer.unref?.();
   }
 }
+function inputUsage(sample, historical=false) {
+  const route = identityBridge?.routeEvidence.turns?.[sample.threadId + ':' + sample.turnId];
+  // Only successful, unambiguous routes for this exact turn identify the provider.
+  if (route && !route.ambiguous) {
+    sample.providerId = route.providerId;
+    sample.model = route.model;
+  }
+  const alert = contextUsage.observe(sample,store.state.settings.providerContextLimits);
+  if (historical) return;
+  if (home && !home.isDestroyed()) home.webContents.send("paw:changed",snapshot());
+  if (!alert || store.state.settings.workDnd || !Notification.isSupported() || test) return;
+  const {threadId,providerId,model,input,limit}=alert;
+  const provider=providerId==='openai'?'ChatGPT / OpenAI':codexAccounts?.state.providerNames?.[providerId];
+  const name=store.state.work?.recent.find(row=>row.threadId===threadId)?.title;
+  const en=language()==='en';
+  const counts=input.toLocaleString()+' > '+limit.toLocaleString();
+  try {
+    const notice=new Notification({
+      title:en?'Pawprint · Context warning':'Pawprint · 上下文提醒',
+      body:[provider,name,model,en?counts+' input tokens':'输入 '+counts+' Token'].filter(Boolean).join(' · '),
+      silent:true,
+    });
+    notice.on('click',()=>void openActivitySession(threadId).catch(()=>createHome('dashboard')));
+    notice.show();
+  } catch { /* System notifications may be unavailable. Keep the activity reader running. */ }
+}
 function activityChanged(value) {
   if (quitting) return;
   const completion=value.event?.kind==='completed' && `${value.event.at}:${value.event.id}`!==lastActivityEvent ? value.event : null;
@@ -1147,7 +1196,7 @@ const allowed = new Set([
   "return-home",
   "train",
   "activity",
-  "capacity-retry",
+  "context-limits", "capacity-retry", "gateway-retry",
   "idle-settings",
   "pet-scale",
   "quota-settings", "quota-guard-settings",
@@ -1217,6 +1266,11 @@ else {
       register("paw:codex-accounts", async (action, input) => {
         const manager = await getCodexAccounts(); let result;
         if (action === 'status') result = await manager.status({refreshModels:input?.refreshModels===true});
+        else if (action === 'instructions') {
+          if (input) await manager.instructions(input);
+          return manager.instructions();
+        }
+        else if (action === 'edit') result = await manager.edit(input);
         else if (action === 'add') result = await manager.add(input);
         else if (action === 'switch') result = await switchCodexAccount(manager,input?.id,{reviewId:input?.reviewId});
         else if (action === 'notification-settings') {await openConnectionNotificationSettings();result=await manager.status();}
@@ -1518,7 +1572,7 @@ else {
       });
       // The app's entry point must not depend on network or usage readers finishing.
       createTray();
-      if(store.fresh)createHome('home');
+      if (!process.argv.includes("--background") && (store.fresh || !store.state.settings.floating)) createHome("dashboard");
       app.on('activate',()=>{
         const point=screen.getCursorScreenPoint();
         const onPet=[floating,petControls].some(w=>{
@@ -1568,7 +1622,7 @@ else {
         if(recent.length)await enqueue(()=>mutate({type:'_work-observe',recent}));
       }
       capacityRetry=new CodexCapacityRetry({onChange:()=>{if(!quitting)broadcast();}});
-      activity = new CodexActivity({ onChange: activityChanged,onAttention:receiveAttention,onTurn:event=>capacityRetry.consume(event) });
+      activity = new CodexActivity({ onUsage:inputUsage,onRecentUsage:sample=>inputUsage(sample,true),onChange: activityChanged,onAttention:receiveAttention,onTurn:event=>capacityRetry.consume(event) });
       await syncActivity();
       if(store.state.settings.attentionEnabled)await activity.refreshAttention();
       await queue;await syncWorkTitles();

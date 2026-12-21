@@ -3,6 +3,7 @@ import { setLanguage, localeTag, t, f } from "./i18n/locale.js";
 import RawText from "./i18n/RawText.jsx";
 import { describe } from "./i18n/metadata.js";
 import {
+  LayoutDashboard, Palette, Terminal, RotateCw, ChevronDown,
   PawPrint,
   House,
   Dna,
@@ -50,7 +51,10 @@ import Egg from "./components/Egg.jsx";
 import TalentRoom from "./components/TalentRoom.jsx";
 import PetSizeControl from "./components/PetSizeControl.jsx";
 import {providerLabel} from "../core/provider-labels.mjs";
-import CodexHub, {ProviderUsage} from "./components/CodexHub.jsx";
+import ContextSettings from "./components/ContextSettings.jsx";
+import GlobalInstructions from "./components/GlobalInstructions.jsx";
+import Overview from "./components/Overview.jsx";
+import {ProviderUsage} from "./components/CodexHub.jsx";
 import CodexAccounts from "./components/CodexAccounts.jsx";
 import CapacityRetrySettings from "./components/CapacityRetrySettings.jsx";
 import ClientBackgroundSettings from "./components/ClientBackgroundSettings.jsx";
@@ -88,6 +92,8 @@ import {
 
 const api = window.pawprint;
 const money = (value) => (value == null ? "—" : `$${value.toFixed(2)}`);
+// A day can have a priced subtotal even when the complete total is unknown.
+const pricedUSD = day => day?.knownUSD ?? day?.usd;
 const compact = (value) =>
   value == null
     ? "—"
@@ -95,20 +101,38 @@ const compact = (value) =>
         notation: "compact",
         maximumFractionDigits: 1,
       }).format(value);
-const tabs = [
+const sections = [
+  ["概览", [
+    ["dashboard", LayoutDashboard, "工作台", "查看本机 Codex 活动、待处理事项和用量。"],
+    ["manager", MessageCircle, "会话管理", "搜索、归档和整理本机会话。"],
+    ["sessions", BellRing, "会话与提醒", "管理回复提醒、会话标注和下一步便签。"],
+    ["usage", ChartNoAxesCombined, "用量与额度", "查看本机记录、参考费用和订阅额度。"],
+  ]],
+  ["Codex 增强", [
+    ["codex", Plug, "连接与 Provider", "管理账号、新会话默认服务和模型选择。"],
+    ["instructions", Pencil, "全局指令", "为新会话设置默认提示词。"],
+    ["context", BellRing, "上下文提醒", "按 Provider 独立设置单次输入的 Token 提醒阈值。"],
+    ["retry", RotateCw, "自动重试", "管理服务过载时的重试行为。"],
+    ["skins", Palette, "皮肤", "自定义 Codex 客户端外观。"],
+    ["advanced", Settings, "高级设置", "额度保护、配置备份与本地记录目录。"],
+  ]],
+];
+const petTabs = [
   ["home", House, "我的小屋"],
   ["collection", PawPrint, "宠物图鉴"],
   ["garden", Leaf, "后花园"],
   ["talents", Music, "才艺小剧场"],
-  ["codex", Plug, "Codex 助手"],
+
   ["play", Sparkles, "玩耍与房间"],
   ["nearby", Wifi, "附近的小屋"],
   ["genes", Dna, "基因图鉴"],
   ["breed", Heart, "繁育计划"],
-  ["usage", ChartNoAxesCombined, "用量与钱包"],
+  ["wallet", Coins, "宠物钱包"],
+  ["companion", Settings, "桌面陪伴"],
 ];
 const titles = {
-  codex:["Codex 助手","连接、会话与用量，集中在这里。"],
+  ...Object.fromEntries(sections.flatMap(([,items]) => items.map(([id,,title,subtitle]) => [id,[title,subtitle]]))),
+  companion: ["桌面陪伴", "悬浮宠物与本地存档"],
   work:["工作会话","记住下一步，轻松回到工作。"],
   play:["玩耍与房间","一小会儿陪伴，慢慢变得更默契。"],
   home: ["我的小屋", "一点点努力，一点点长大。"],
@@ -118,8 +142,8 @@ const titles = {
   garden: ["后花园", "休息的时候，也有一个温暖的家。"],
   genes: ["基因图鉴", "看见所有可能，也看懂每一次相遇的概率。"],
   breed: ["繁育计划", "两份独特，遇见新的可能。"],
-  usage: ["用量与钱包", "让日常工作，留下可爱的回响。"],
-  settings: ["偏好设置", "一个安静、只属于你的角落。"],
+  wallet: ["宠物钱包", "让日常工作，留下可爱的回响。"],
+  settings: ["偏好设置", "界面语言与应用更新。"],
 };
 function Coin({ amount, className = "" }) {
   return (
@@ -139,8 +163,14 @@ export default function App() {
   const [tab, setTab] = useState(() =>
     titles[window.location.hash.slice(1)]
       ? window.location.hash.slice(1)
-      : "home",
+      : "dashboard",
   );
+  const petPage = petTabs.some(([id]) => id === tab);
+  const [expanded, setExpanded] = useState(petPage);
+  useEffect(() => {
+    if (petPage) setExpanded(true);
+    document.querySelector(".workspace")?.scrollTo(0, 0);
+  }, [tab, petPage]);
   const [working, setWorking] = useState(false);
   const [toast, setToast] = useState(null);
   const [modal, setModal] = useState(null);
@@ -565,45 +595,30 @@ export default function App() {
       </div>
     );
   return (
-    <div className="app-shell">
+    <div className={`app-shell studio ${petPage ? "pet-view" : ""}`}>
       <aside className="sidebar">
         <div className="window-drag" />
         <div className="brand">
-          <div className="brand-icon">
-            <PawPrint size={27} fill="currentColor" />
-          </div>
-          <div>
-            <strong>爪印</strong>
-            <span>PAWPRINT</span>
-          </div>
+          <div className="brand-icon"><Terminal size={21}/></div>
+          <div><strong>Pawprint</strong><span>Codex Assistant</span></div>
         </div>
-        <div className="nav-caption">你的陪伴空间</div>
-        <nav>
-          {tabs.map(([id, Icon, label]) => (
-            <button
-              key={id}
-              className={`nav-item ${tab === id ? "active" : ""}`}
-              onClick={() => setTab(id)}
-            >
-              <Icon size={19} />
-              {label}
-              {id === "collection" && state.pets.length > 0 && (
-                <span className="nav-count">{state.pets.length}</span>
-              )}
-            </button>
-          ))}
+        <nav className="assistant-nav">
+          {sections.map(([title, items]) => <div key={title} className="nav-group">
+            <div className="nav-caption">{title}</div>
+            {items.map(([id,Icon,label]) => <button key={id} aria-current={tab===id?"page":undefined}
+              className={`nav-item ${tab===id?"active":""}`} onClick={()=>setTab(id)}>
+              <Icon size={17}/>{label}
+            </button>)}
+          </div>)}
+          <button className="nav-item pet-group" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+            <PawPrint size={17}/>桌面宠物<ChevronDown size={15}/>
+          </button>
+          {expanded && <div className="pet-links">{petTabs.map(([id,Icon,label]) =>
+            <button key={id} className={`nav-item ${tab===id?"active":""}`} onClick={()=>setTab(id)}>
+              <Icon size={16}/>{label}
+            </button>)}</div>}
         </nav>
         <div className="sidebar-bottom">
-          <div className="quiet-card">
-            <Sprout size={23} />
-            <strong>慢慢来，也很好</strong>
-            <p>
-              你专心做事，
-              <br />
-              小家伙陪你长大。
-            </p>
-            <span className="tiny-leaf">✦</span>
-          </div>
           <button
             className={`nav-item ${tab === "settings" ? "active" : ""}`}
             onClick={() => setTab("settings")}
@@ -613,29 +628,21 @@ export default function App() {
           </button>
           <div className="version">
             <i />
-            本地养成版 <span>v{state.appVersion || "0.11.10"}</span>
+            Pawprint <span>v{state.appVersion || "0.11.10"}</span>
           </div>
         </div>
       </aside>
       <div className="workspace">
         <header className="topbar">
           <span className="breadcrumb">
-            我的空间 <ChevronRight size={13} /> {titles[tab][0]}
+            Pawprint <ChevronRight size={13} /> {titles[tab][0]}
           </span>
           <div className="topbar-right">
-            <span className="local-badge">
-              <ShieldCheck size={14} />
-              {state.lan?.enabled ? "局域网已开启" : "本机存档"}
-            </span>
-            <button
-              className="wallet-pill"
-              onClick={() => setTab("usage")}
-              aria-label="查看钱包"
-            >
-              <Coins size={17} />
-              <strong>{state.balance}</strong>
-              <span>宠物币</span>
-            </button>
+            {petPage ? <button className="wallet-pill" onClick={()=>setTab("wallet")}>
+              <Coins size={16}/><strong>{state.balance}</strong> 宠物币
+            </button> : <button className="button secondary small" onClick={()=>setTab("codex")}>
+              <Plug size={15}/><RawText>{state.codexConnection?.name || t("连接与 Provider")}</RawText>
+            </button>}
           </div>
         </header>
         <main>
@@ -656,14 +663,18 @@ export default function App() {
                 {state.settings.floating ? "收起桌面宠物" : "放到桌面"}
               </button>
             ) : (
-              <span className="edition">LOCAL COMPANION</span>
+              null
             )}
           </div>
-          {tab === "codex" && <CodexHub
-            connections={<CodexAccounts titleLabels={state.providerTitles} />}
-            skins={<ClientBackgroundSettings/>}
-            manager={<WorkPanel managerOnly state={state} command={command} working={working} onError={text=>setToast({text,error:true})}/>}
-            sessions={<><CodexAccounts mode="titles" titleLabels={state.providerTitles} /><section className="card codex-card codex-session-settings"><h3>会话联动</h3><div className="setting-row">
+          {tab === "dashboard" && <Overview state={state} now={tick} today={today} navigate={setTab}
+            onOpen={async id=>{const r=await api.openWorkSession(id);if(!r.ok)setToast({text:r.error,error:true});}}/>}
+          {tab === "context" && <ContextSettings state={state} command={command} working={working} navigate={setTab}/>}
+          {tab === "retry" && <CapacityRetrySettings state={state} command={command} working={working}/>}
+          {tab === "codex" && <div className="codex-stack"><CodexAccounts titleLabels={state.providerTitles} onInstructions={()=>setTab("instructions")} /></div>}
+          {tab === "instructions" && <GlobalInstructions/>}
+          {tab === "skins" && <div className="codex-stack"><ClientBackgroundSettings/></div>}
+          {tab === "manager" && <div className="codex-stack"><WorkPanel managerOnly state={state} command={command} working={working} onError={text=>setToast({text,error:true})}/></div>}
+          {tab === "sessions" && <div className="codex-stack"><CodexAccounts mode="titles" titleLabels={state.providerTitles} /><section className="card codex-card codex-session-settings"><h3>会话联动</h3><div className="setting-row">
                   <div>
                     <strong>Codex 会话联动</strong>
                     <p>开工时陪伴，明确区分本轮回复结束、已停止和状态未知。没有其他进行中或状态不明的会话时才庆祝；不发币、不调用模型。</p>
@@ -694,15 +705,105 @@ export default function App() {
                   {{ off: "会话联动已关闭", connecting: "正在连接本地记录…", idle: "已连接，等待新状态记录", completed: "最近一轮回复已结束", stopped: "最近一轮已停止", running: `陪伴中 · ${state.activity?.activeCount || 0} 个会话`, unknown: "记录不完整，暂不能确认当前状态", unavailable: "无法读取会话记录，请检查上方目录；会自动重试" }[state.activity?.status || "off"]}
                   {" · "}{t("仅显示本机 Codex 的新记录。返回入口打开最近有状态更新的会话，不发送消息。")}
                   {state.activity?.target?.threadId && <button className="text-button" onClick={async()=>{const r=await api.openWorkSession();if(!r.ok)setToast({text:r.error,error:true});}}>{t("返回最近 Codex 会话")}</button>}
-                </p></section><WorkPanel hideManager state={state} command={command} working={working} onError={text=>setToast({text,error:true})}/></>}
-            usage={<><ProviderUsage providerNames={state.providerNames} report={state.usage.report} busy={state.busy||!state.settings.connected} onRefresh={refresh}/><section className="card codex-card"><h3>订阅额度快照</h3><p>不是实时账号查询，不代表当前第三方 API 的余额。</p></section><QuotaSettings state={state} now={tick} working={working} onCommand={command} onRecover={async () => {
+                </p></section><WorkPanel hideManager state={state} command={command} working={working} onError={text=>setToast({text,error:true})}/></div>}
+          {tab === "usage" && <div className="codex-stack">
+              <section className="card report-card">
+                <div className="card-title">
+                  <div>
+                    <h3>Codex 使用记录</h3>
+                    <p>内置读取与计价 · API 等价费用，非实际订阅账单</p>
+                  </div>
+                  <button
+                    className="button secondary small"
+                    disabled={!state.settings.connected || state.busy}
+                    onClick={refresh}
+                  >
+                    <RefreshCw className={state.busy ? "spin" : ""} size={15} />
+                    {state.busy ? "读取中…" : "刷新用量"}
+                  </button>
+                </div>
+                {warn && (
+                  <div className="notice">
+                    <CircleHelp size={16} />
+                    {warn}
+                  </div>
+                )}
+                <div className="usage-metrics">
+                  <div>
+                    <span>今日 token</span>
+                    <strong>{compact(today?.tokens)}</strong>
+                  </div>
+                  <div>
+                    <span>今日已定价费用</span>
+                    <strong>{money(pricedUSD(today))}</strong>
+                  </div>
+                  <div>
+                    <span>数据来源</span>
+                    <strong className="source-label">
+                      内置读取器 <span className="source-dot" />
+                    </strong>
+                  </div>
+                </div>
+                <dl className="usage-summary">
+                  <div><dt>{t("今日已定价用量")}</dt><dd>{compact(today?.pricedTokens)}<small> tokens</small></dd></div>
+                  <div><dt>{t("今日待定价记录")}</dt><dd>{today?.unpriced ?? 0}</dd></div>
+                  <div><dt>{f("近 {0} 天用量", state.usage.report?.days.length ?? 0)}</dt><dd>{compact(state.usage.report?.days.reduce((n, d) => n + d.tokens, 0))}<small> tokens</small></dd></div>
+                </dl>
+                <UsageChart report={state.usage.report} today={todayKey} />
+                <div className="model-list">
+                  {today?.models.map((model) => (
+                    <article className="usage-model" key={`${model.provider}/${model.name}`}>
+                      <header><div><span className="usage-provider"><RawText>{providerLabel(model.provider,state.providerNames,t('自定义 Provider'))}</RawText></span><h4><RawText>{model.name}</RawText></h4></div><strong>{money(model.referenceUSD ?? model.usd ?? (model.referenceKnownUSD > 0 ? model.referenceKnownUSD : model.knownUSD > 0 ? model.knownUSD : null))}</strong></header>
+                      <p className="usage-model-total">{f("共 {0} token", compact(model.tokens))}
+                        {model.usesModelReference && <span className="usage-pending">含模型参考价，参考部分未计入已定价费用</span>}{(model.referenceUnpriced ?? model.unpriced) > 0 && <span className="usage-pending">{f("{0} 条待定价", model.referenceUnpriced ?? model.unpriced)}</span>}</p>
+                      <dl className="usage-token-details">
+                        <div><dt>{t("输入（含缓存）")}</dt><dd>{compact(model.inputTokens)}</dd></div>
+                        <div><dt>{t("缓存读取")}</dt><dd>{compact(model.cachedTokens)}</dd></div>
+                        <div><dt>{t("缓存写入")}</dt><dd>{compact(model.writeTokens)}</dd></div>
+                        <div><dt>{t("输出")}</dt><dd>{compact(model.outputTokens)}</dd></div>
+                      </dl>
+                    </article>
+                  ))}
+                </div>
+                <details className="usage-daily-details">
+                  <summary>{t("每日明细（API 等价费用估算）")}</summary>
+                  <div className="usage-table-scroll">
+                    <table>
+                      <thead><tr><th>{t("日期")}</th><th>Tokens</th><th>{t("已定价费用")}</th><th>{t("待定价记录")}</th></tr></thead>
+                      <tbody>{state.usage.report?.days.slice().reverse().map(day => (
+                        <tr key={day.date}><td>{day.date}</td><td>{compact(day.tokens)}</td><td>{money(pricedUSD(day))}</td><td>{day.unpriced}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                </details>
+                {state.usage.report?.pricingVersion && (
+                  <p className="pricing-note">
+                    {f("价格表 {0} · {1}", state.usage.report.pricingVersion, t(({ updated: "已更新", cached: "本地缓存", stale: "离线缓存", "offline-fallback": "离线内置价格" })[state.usage.report.pricingStatus?.status] ?? "内置价格"))}
+                    {" · "}{t("未标注服务档位按标准价估算。")}
+                    {state.usage.report.diagnostics?.files === 0
+                      ? " 暂无本机使用记录。"
+                      : ""}
+                  </p>
+                )}
+                <div className="report-footer">
+                  <span>
+                    {state.busy
+                      ? "正在扫描本地历史，请稍候…"
+                      : state.usage.report
+                        ? `上次读取 ${new Date(state.usage.report.fetchedAt).toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit" })} · 每 15 分钟自动刷新`
+                        : "连接后显示最近 30 天的本机 Codex 记录"}
+                  </span>
+                  <ShieldCheck size={14} />
+                </div>
+              </section>
+              <ProviderUsage providerNames={state.providerNames} report={state.usage.report} /><section className="card codex-card"><h3>订阅额度快照</h3><p>不是实时账号查询，不代表当前第三方 API 的余额。</p></section><QuotaSettings state={state} now={tick} working={working} onCommand={command} onRecover={async () => {
                 const r = await api.recoverTray();
                 if (r.ok) setState(r.data); else setToast({ text: r.error, error: true });
               }} onRefresh={async () => {
                 const r = await api.refreshQuota();
                 if (r.ok) setState(r.data); else setToast({ text: r.error, error: true });
-              }} /></>}
-            advanced={<><QuotaGuardSettings state={state} working={working} onCommand={command}/><CapacityRetrySettings state={state} command={command} working={working}/><CodexAccounts mode="advanced" titleLabels={state.providerTitles}/>
+              }} /></div>}
+          {tab === "advanced" && <div className="codex-stack"><QuotaGuardSettings state={state} working={working} onCommand={command}/><CodexAccounts mode="advanced" titleLabels={state.providerTitles}/>
 <section className="card settings-card">
                 <h3>用量连接</h3>
                 <div className="setting-row">
@@ -771,8 +872,7 @@ export default function App() {
                     {state.busy ? "读取中…" : "现在刷新"}
                   </button>
                 </div>
-              </section></>}
-          />}
+              </section></div>}
           {tab === "work" && <WorkPanel state={state} command={command} working={working} onError={text=>setToast({text,error:true})}/>}
           {tab === "play" && <PlayRoom state={state} command={command} working={working} now={tick}/>}
           {tab === "home" && (
@@ -1033,7 +1133,7 @@ export default function App() {
                   <h3>把今天的努力，变成一点奖励</h3>
                   <p>
                     {state.settings.connected
-                      ? `今日 ${compact(today?.tokens)} token · 按模型价格估算 ${money(today?.usd)}`
+                      ? `今日 ${compact(today?.tokens)} token · 按模型价格估算 ${money(pricedUSD(today))}`
                       : "连接本机 Codex 记录，让日常使用变成宠物币。"}
                   </p>
                 </div>
@@ -1458,7 +1558,7 @@ export default function App() {
               )}
             </>
           )}
-          {tab === "usage" && (
+          {tab === "wallet" && (
             <>
               <div className="wallet-grid">
                 <section className="wallet-card">
@@ -1522,94 +1622,6 @@ export default function App() {
                   {expansion} 币 · 后花园免费、不返币。累计支出 {spent} 币，其中{" "}
                   {transferred} 币付给同事；系统服务支出才退出流通。
                 </p>
-              </section>
-              <section className="card report-card">
-                <div className="card-title">
-                  <div>
-                    <h3>Codex 使用记录</h3>
-                    <p>内置读取与计价 · API 等价费用，非实际订阅账单</p>
-                  </div>
-                  <button
-                    className="button secondary small"
-                    disabled={!state.settings.connected || state.busy}
-                    onClick={refresh}
-                  >
-                    <RefreshCw className={state.busy ? "spin" : ""} size={15} />
-                    {state.busy ? "读取中…" : "刷新用量"}
-                  </button>
-                </div>
-                {warn && (
-                  <div className="notice">
-                    <CircleHelp size={16} />
-                    {warn}
-                  </div>
-                )}
-                <div className="usage-metrics">
-                  <div>
-                    <span>今日 token</span>
-                    <strong>{compact(today?.tokens)}</strong>
-                  </div>
-                  <div>
-                    <span>今日等价费用</span>
-                    <strong>{money(today?.usd)}</strong>
-                  </div>
-                  <div>
-                    <span>数据来源</span>
-                    <strong className="source-label">
-                      内置读取器 <span className="source-dot" />
-                    </strong>
-                  </div>
-                </div>
-                <dl className="usage-summary">
-                  <div><dt>{t("今日已定价费用")}</dt><dd>{money(today?.knownUSD ?? today?.usd)}</dd></div>
-                  <div><dt>{t("今日待定价记录")}</dt><dd>{today?.unpriced ?? 0}</dd></div>
-                  <div><dt>{f("近 {0} 天用量", state.usage.report?.days.length ?? 0)}</dt><dd>{compact(state.usage.report?.days.reduce((n, d) => n + d.tokens, 0))}<small> tokens</small></dd></div>
-                </dl>
-                <UsageChart report={state.usage.report} today={todayKey} />
-                <div className="model-list">
-                  {today?.models.map((model) => (
-                    <article className="usage-model" key={`${model.provider}/${model.name}`}>
-                      <header><div><span className="usage-provider"><RawText>{providerLabel(model.provider,state.providerNames,t('自定义 Provider'))}</RawText></span><h4><RawText>{model.name}</RawText></h4></div><strong>{money(model.referenceUSD ?? model.usd ?? (model.referenceKnownUSD > 0 ? model.referenceKnownUSD : model.knownUSD > 0 ? model.knownUSD : null))}</strong></header>
-                      <p className="usage-model-total">{f("共 {0} token", compact(model.tokens))}{(model.referenceUnpriced ?? model.unpriced) > 0 && <span className="usage-pending">{f("{0} 条待定价", model.referenceUnpriced ?? model.unpriced)}</span>}</p>
-                      <dl className="usage-token-details">
-                        <div><dt>{t("输入（含缓存）")}</dt><dd>{compact(model.inputTokens)}</dd></div>
-                        <div><dt>{t("缓存读取")}</dt><dd>{compact(model.cachedTokens)}</dd></div>
-                        <div><dt>{t("缓存写入")}</dt><dd>{compact(model.writeTokens)}</dd></div>
-                        <div><dt>{t("输出")}</dt><dd>{compact(model.outputTokens)}</dd></div>
-                      </dl>
-                    </article>
-                  ))}
-                </div>
-                <details className="usage-daily-details">
-                  <summary>{t("每日明细（API 等价费用估算）")}</summary>
-                  <div className="usage-table-scroll">
-                    <table>
-                      <thead><tr><th>{t("日期")}</th><th>Tokens</th><th>{t("已定价费用")}</th><th>{t("待定价记录")}</th></tr></thead>
-                      <tbody>{state.usage.report?.days.slice().reverse().map(day => (
-                        <tr key={day.date}><td>{day.date}</td><td>{compact(day.tokens)}</td><td>{money(day.knownUSD ?? day.usd)}</td><td>{day.unpriced}</td></tr>
-                      ))}</tbody>
-                    </table>
-                  </div>
-                </details>
-                {state.usage.report?.pricingVersion && (
-                  <p className="pricing-note">
-                    {f("价格表 {0} · {1}", state.usage.report.pricingVersion, t(({ updated: "已更新", cached: "本地缓存", stale: "离线缓存", "offline-fallback": "离线内置价格" })[state.usage.report.pricingStatus?.status] ?? "内置价格"))}
-                    {" · "}{t("未标注服务档位按标准价估算。")}
-                    {state.usage.report.diagnostics?.files === 0
-                      ? " 暂无本机使用记录。"
-                      : ""}
-                  </p>
-                )}
-                <div className="report-footer">
-                  <span>
-                    {state.busy
-                      ? "正在扫描本地历史，请稍候…"
-                      : state.usage.report
-                        ? `上次读取 ${new Date(state.usage.report.fetchedAt).toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit" })} · 每 15 分钟自动刷新`
-                        : "连接后显示最近 30 天的本机 Codex 记录"}
-                  </span>
-                  <ShieldCheck size={14} />
-                </div>
               </section>
               <div className="wallet-bottom">
                 <section className="card ledger-card">
@@ -1716,6 +1728,10 @@ export default function App() {
                   if (!r.ok) setToast({text:r.error,error:true});
                 }}>{state.update.release.manual ? (state.settings.language === "en" ? `Open download page for v${state.update.release.version}` : `打开 v${state.update.release.version} 下载页`) : (state.settings.language === "en" ? `Update to v${state.update.release.version}` : `立即更新到 v${state.update.release.version}`)}</button>}
               </section>
+            </div>
+          )}
+          {tab === "companion" && (
+            <div className="settings-stack">
               <section className="card settings-card">
                 <h3>桌面陪伴</h3>
                 <PetSizeControl value={Math.round((state.settings.petScale || 1) * 100)} onState={setState} onError={text => setToast({ text, error: true })} />
@@ -1822,10 +1838,10 @@ export default function App() {
               </section>
             </div>
           )}
-          <footer className="page-footer">
+          {petPage && <footer className="page-footer">
             <PawPrint size={13} /> PAWPRINT{" "}
             <span>每一份努力，都有温柔的回响。</span>
-          </footer>
+          </footer>}
         </main>
       </div>
       {toast && (
@@ -2074,40 +2090,40 @@ function UsageChart({ report, today }) {
     const d = new Date(end);
     d.setDate(d.getDate() - (6 - i));
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const row = report?.days.find(r => r.date === key);
     return {
       key,
       label: `${d.getMonth() + 1}/${d.getDate()}`,
-      row: report?.days.find((r) => r.date === key),
+      amount: pricedUSD(row),
+      pending: row?.unpriced || 0,
     };
   });
-  const max = Math.max(1, ...days.map((d) => d.row?.usd || 0));
+  const max = Math.max(...days.map(day => day.amount ?? 0));
   return (
+    <>
     <div
       className={`usage-chart ${!report ? "empty" : ""}`}
       role="img"
       aria-label={
         report
-          ? "最近七天每日 API 等价费用柱状图"
+          ? "近七天每日已定价费用"
           : "连接用量后显示最近七天费用图表"
       }
     >
-      {days.map(({ key, label, row }) => (
-        <div className="chart-column" key={key}>
-          <span>{row ? money(row.usd) : "—"}</span>
+      {days.map(({ key, label, amount, pending }) => (
+        <div className="chart-column" key={key} title={pending ? f("{0} 条待定价", pending) : undefined}>
+          <span>{money(amount)}{pending > 0 && "*"}</span>
           <div className="bar-track">
-            <i
+            {amount > 0 && <i
               className={key === today ? "today" : ""}
-              style={{
-                height:
-                  row?.usd != null
-                    ? `${Math.max(2, (row.usd / max) * 100)}%`
-                    : "2px",
-              }}
-            />
+              style={{height: `${amount / max * 100}%`}}
+            />}
           </div>
           <small>{key === today ? "今天" : label}</small>
         </div>
       ))}
     </div>
+    {days.some(day => day.pending > 0) && <p className="pricing-note">* 只统计已定价费用。标星日期还有待定价记录，悬停查看条数。</p>}
+    </>
   );
 }

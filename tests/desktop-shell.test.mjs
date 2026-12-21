@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { initialState } from "../core/game.mjs";
 import { desktopUpgrade, floatPosition, FLOAT_SIZE } from "../core/desktop.mjs";
-test("desktop upgrade enables the new shell once without changing pets or economy", () => {
+test("desktop upgrade preserves pet visibility without changing pets or economy", () => {
   const state = initialState(1000);
   state.settings = { connected: true, floating: false };
   const upgraded = desktopUpgrade(state);
-  assert.equal(upgraded.settings.floating, true);
+  assert.equal(upgraded.settings.floating, false);
   assert.equal(upgraded.settings.connected, true);
   assert.deepEqual({ ...upgraded, settings: state.settings }, state);
   assert.equal(state.settings.floating, false);

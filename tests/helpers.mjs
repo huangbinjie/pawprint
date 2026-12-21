@@ -1,27 +1,13 @@
 import { expect } from "@playwright/test";
 export async function openHome(app, section = "home") {
-  const existing = app
-    .windows()
-    .find((w) =>
-      /#(home|usage|collection|breed|settings|genes|garden|nearby|talents|work|play|codex)$/.test(
-        w.url(),
-      ),
-    );
-  if (existing) {
-    await existing.evaluate(
-      (section) => window.pawprint.showHome(section),
-      section,
-    );
-    return existing;
-  }
-  // Choose a trusted Home/floating owner, never a mini panel or pet-control window.
-  await app.firstWindow();
-  await expect.poll(()=>app.windows().some(w=>/#(floating|home|usage|collection|breed|settings|genes|garden|nearby|talents|work|play|codex)$/.test(w.url()))).toBe(true);
-  const first=app.windows().find(w=>w.url().endsWith('#floating')) || app.windows().find(w=>/#(home|usage|collection|breed|settings|genes|garden|nearby|talents|work|play|codex)$/.test(w.url()));
+  const isHome = w => /#(dashboard|companion|wallet|manager|sessions|retry|advanced|skins|home|usage|collection|breed|settings|genes|garden|nearby|talents|work|play|codex)$/.test(w.url());
+  const owner = () => app.windows().find(isHome) || app.windows().find(w=>w.url().endsWith('#floating'));
+  await expect.poll(()=>Boolean(owner())).toBe(true);
+  const first=owner();
   await first.waitForFunction(() => window.pawprint);
   await first.evaluate(section => window.pawprint.showHome(section), section);
-  await expect.poll(()=>app.windows().some(w=>/#(home|usage|collection|breed|settings|genes|garden|nearby|talents|work|play|codex)$/.test(w.url()))).toBe(true);
-  const home=app.windows().find(w=>/#(home|usage|collection|breed|settings|genes|garden|nearby|talents|work|play|codex)$/.test(w.url()));
+  await expect.poll(()=>app.windows().some(isHome)).toBe(true);
+  const home=app.windows().find(isHome);
   await home.waitForFunction(() => window.pawprint);
   return home;
 }
@@ -40,7 +26,7 @@ export async function petControls(app,{reveal=true}={}){
 export async function openCodex(app,section='connections'){
  const home=await openHome(app,'codex');
  const labels={connections:/^(连接与 Provider|Connections & providers)$/,sessions:/^(会话与提醒|Chats & reminders)$/,usage:/^(用量与额度|Usage & limits)$/,advanced:/^(高级设置|Advanced settings)$/};
- await home.locator('.codex-tabs').getByRole('button',{name:labels[section]}).click();return home;
+ await home.locator('.assistant-nav').getByRole('button',{name:labels[section]}).click();return home;
 }
 
 export async function openWorkPanelFromMenu(app) {

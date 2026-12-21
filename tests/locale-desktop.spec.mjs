@@ -42,10 +42,10 @@ test("floating canvas never scrolls; English covers all pages, menus and reactio
     const labels=await app.evaluate(()=>globalThis.pawMenuLabels);
     expect(labels).toContain('Quit Pawprint');expect(labels).toContain('Pawprint · 我的小屋');
     const missing={};
-    for(const tab of ['My Home','My Pets','Garden','Skills & Talents','Nearby Homes','Gene Catalog','Breeding','Usage & Wallet','Codex Assistant','Preferences']) {
+    await home.locator(".pet-group").click();
+    for(const tab of ['My Home','My Pets','Garden','Skills & Talents','Nearby Homes','Gene Catalog','Breeding','Pet wallet','Desktop companion','Overview','Connections & providers','Chats & reminders','Chat management','Skins','Usage & limits','Auto retry','Advanced settings','Preferences']) {
       await home.locator('.sidebar').getByRole('button',{name:new RegExp('^'+tab.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))}).click();
       const texts=await unlocalized(home);if(texts.length)missing[tab]=texts;
-      if(tab==='Codex Assistant'){for(const name of ['Connections & providers','Chats & reminders','Chat management','Skins','Usage & limits','Advanced settings']){await home.locator('.codex-tabs').getByRole('button',{name,exact:true}).click();const extra=await unlocalized(home);if(extra.length)missing[name]=extra;}}
       if(tab==='My Home')await expect(home.locator('[data-user-text]').filter({hasText:'我的小屋'}).first()).toBeVisible();
       if(['My Home','Skills & Talents','Preferences'].includes(tab))await home.screenshot({path:info.outputPath(`english-${tab.replaceAll(' ','-')}.png`)});
       if(tab==='Gene Catalog') {
@@ -131,12 +131,16 @@ test('populated English usage and QR controls have no untranslated interface tex
  try{
   const home=await openHome(app,'usage');
   await expect(home.locator('.usage-model')).toHaveCount(2);
+  await expect(home.locator('.usage-metrics strong').nth(1)).toHaveText('$61.16');
+  await expect(home.locator('.chart-column > span').last()).toHaveText('$61.16*');
+  await expect(home.locator('.chart-column').last().locator('.bar-track i')).toHaveAttribute('style',/height: 100%/);
   await expect(home.locator('.usage-token-details').first()).toContainText('Cache read');
   await expect(home.locator('.usage-model').last().locator('header>strong')).toHaveText('—');
   await home.locator('.usage-summary').screenshot({path:info.outputPath('english-usage-summary.png')});
   await home.locator('.model-list').screenshot({path:info.outputPath('english-model-details.png')});
   await home.locator('.usage-daily-details summary').click();expect(await unlocalized(home)).toEqual([]);
-  for(const tab of ['My Home','My Pets','Garden','Skills & Talents','Nearby Homes','Gene Catalog','Breeding','Usage & Wallet','Codex Assistant','Preferences']){
+  await home.locator(".pet-group").click();
+  for(const tab of ['My Home','My Pets','Garden','Skills & Talents','Nearby Homes','Gene Catalog','Breeding','Pet wallet','Desktop companion','Overview','Connections & providers','Chats & reminders','Chat management','Skins','Usage & limits','Auto retry','Advanced settings','Preferences']){
    await home.locator('.sidebar').getByRole('button',{name:new RegExp('^'+tab)}).click();
    expect(await unlocalized(home),tab).toEqual([]);
    if(tab==='Nearby Homes'){
@@ -146,8 +150,8 @@ test('populated English usage and QR controls have no untranslated interface tex
    }
   }
   await home.evaluate(()=>window.pawprint.command({type:'language',value:'zh'}));
-  await openHome(app,'usage');await expect(home.locator('.usage-summary')).toContainText('今日已定价费用');
+  await openHome(app,'usage');await expect(home.locator('.usage-metrics')).toContainText('今日已定价费用');
   await home.evaluate(()=>window.pawprint.command({type:'language',value:'en'}));
-  await expect(home.locator('.usage-summary')).toContainText('Priced cost today');expect(await unlocalized(home)).toEqual([]);
+  await expect(home.locator('.usage-metrics')).toContainText('Priced cost today');expect(await unlocalized(home)).toEqual([]);
  }finally{await app.close();}
 });

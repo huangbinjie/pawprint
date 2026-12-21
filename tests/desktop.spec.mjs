@@ -20,7 +20,7 @@ import {
 
 async function seedChineseEmpty(directory) {
   const store=new Store(directory);await store.load();
-  Object.assign(store.state.settings,{language:'zh',connected:false,attentionEnabled:false,quotaEnabled:false,activityEnabled:false,idleEnabled:false});
+  Object.assign(store.state.settings,{floating:true,language:'zh',connected:false,attentionEnabled:false,quotaEnabled:false,activityEnabled:false,idleEnabled:false});
   await store.save(store.state);
 }
 
@@ -174,7 +174,7 @@ test("minimal floating lifecycle, double-click routes, background residency and 
     });
     let home = await openHome(app, "usage");
     await expect(
-      home.getByRole("heading", { name: "用量与钱包", exact: true }),
+      home.getByRole("heading", { name: "用量与额度", exact: true }),
     ).toBeVisible();
     await home.close();
     expect(app.windows()).toHaveLength(1);
@@ -202,6 +202,9 @@ test("minimal floating lifecycle, double-click routes, background residency and 
     const homeReady = app.waitForEvent("window");
     await app.evaluate(({ app }) => app.emit("activate"));
     home = await homeReady;
+    await expect(home.locator(".overview")).toBeVisible();
+    await home.locator(".pet-group").click();
+    await home.locator(".pet-links button").first().click();
     await home.getByRole("button", { name: "放到桌面" }).click();
     await expect.poll(() => app.windows().length).toBe(2);
     await app.close();
@@ -273,13 +276,14 @@ test("real desktop: hatch, connect, claim, breed, float, and persist", async ({}
     await page.getByRole("button", { name: "宠物图鉴" }).click();
     await expect(page.locator(".pet-card")).toHaveCount(2);
     await page.screenshot({ path: testInfo.outputPath("05-collection.png") });
-    await page.getByRole("button", { name: "用量与钱包", exact: true }).click();
+    await page.getByRole("button", { name: "用量与额度", exact: true }).click();
     await page.getByRole("button", { name: "刷新用量", exact: true }).click();
+    await expect(page.locator(".source-label")).toContainText("内置读取器");
+    await page.getByRole("button", { name: "宠物钱包", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "今日奖励已领取" }),
     ).toBeDisabled();
     await expect(page.locator(".wallet-card h2")).toHaveText("180");
-    await expect(page.locator(".source-label")).toContainText("内置读取器");
     await expect(page.getByText("CodexBar", { exact: false })).toHaveCount(0);
     const usageState = (await page.evaluate(() => window.pawprint.getState()))
       .data;
@@ -387,7 +391,7 @@ test("free first companion, new prices, juvenile gate and reversible garden plac
     expect(after.ledger).toEqual(before.ledger);
     expect(after.pets[0].genome).toEqual(before.pets[0].genome);
     expect(after.pets[0].activeDays).toEqual(before.pets[0].activeDays);
-    await home.getByRole("button", { name: "用量与钱包", exact: true }).click();
+    await home.getByRole("button", { name: "宠物钱包", exact: true }).click();
     await expect(home.locator(".circulation-card")).toContainText(
       "已用于系统服务",
     );

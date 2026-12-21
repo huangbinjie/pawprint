@@ -32,7 +32,7 @@ test("idle ball, real window roaming, hover stop, edge patrol and reduced motion
       };
     });
     const floating = await app.firstWindow();
-    const home = await openHome(app, "settings");
+    const home = await openHome(app, "companion");
     const before = (await home.evaluate(() => window.pawprint.getState())).data;
     await home.getByRole("button", { name: "拿出玩具球", exact: true }).click();
     await home.mouse.move(20, 80);
@@ -194,7 +194,7 @@ test('passive cursor attention looks toward the pointer without moving and honor
  const dir=await mkdtemp(path.join(os.tmpdir(),'pawprint-attention-ui-'));const state=await seedMatureCompanion(dir);state.settings.idleEnabled=true;await writeFile(path.join(dir,'save-v1.json'),JSON.stringify(state));
  const app=await electron.launch({args:['.'],env:{...process.env,PAWPRINT_TEST_MODE:'1',PAWPRINT_TEST_DATA:dir,PAWPRINT_TEST_LAN:'1',PAWPRINT_TEST_CODEX_HOME:path.join(dir,'no-history')}});
  try{
-  const floating=await app.firstWindow(),home=await openHome(app,'settings');
+  const floating=await app.firstWindow(),home=await openHome(app,'companion');
   await app.evaluate(({screen,BrowserWindow,app})=>{
    const w=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#floating')),a=screen.getDisplayMatching(w.getBounds()).workArea;
    w.setPosition(a.x+300,a.y+120);globalThis.attentionCursor={x:a.x+900,y:a.y+120};screen.getCursorScreenPoint=()=>globalThis.attentionCursor;
@@ -221,7 +221,7 @@ test('companion growth persists, counts interaction days once and previews a qui
   for(let i=0;i<5;i++){const r=await home.evaluate(id=>window.pawprint.command({type:'pet-interact',petId:id,kind:'touch'}),p.id);expect(r.ok).toBe(true);}
   const current=(await home.evaluate(()=>window.pawprint.getState())).data;expect(current.pets[0].companion.counts.touch).toBe(20);expect(current.pets[0].companion.counts.chat).toBe(25);expect(current.balance).toBe(state.balance);
   await home.getByTestId('companion-profile').screenshot({path:info.outputPath('growing-personality.png')});
-  await home.evaluate(()=>window.pawprint.showHome('settings'));
+  await home.evaluate(()=>window.pawprint.showHome('companion'));
   await home.getByRole('button',{name:'试试打个招呼',exact:true}).click();
   await expect.poll(()=>app.windows().some(w=>w.url().startsWith('data:'))).toBe(true);
   const bubble=app.windows().find(w=>w.url().startsWith('data:'));await expect(bubble.getByRole('status')).toBeVisible();await bubble.screenshot({path:info.outputPath('companion-greeting.png'),omitBackground:true});
@@ -262,7 +262,7 @@ test('a due proactive greeting survives the cats own ball animation and actually
  const dir=await mkdtemp(path.join(os.tmpdir(),'pawprint-proactive-due-ui-'));const state=await seedMatureCompanion(dir);state.settings.idleEnabled=true;await writeFile(path.join(dir,'save-v1.json'),JSON.stringify(state));
  const app=await electron.launch({args:['.'],env:{...process.env,PAWPRINT_TEST_MODE:'1',PAWPRINT_TEST_DATA:dir,PAWPRINT_TEST_LAN:'1',PAWPRINT_TEST_CODEX_HOME:path.join(dir,'no-history')}});
  try{
-  const floating=await app.firstWindow(),opened=app.waitForEvent('window');await floating.evaluate(()=>window.pawprint.showHome('settings'));const home=await opened;
+  const floating=await app.firstWindow(),opened=app.waitForEvent('window');await floating.evaluate(()=>window.pawprint.showHome('companion'));const home=await opened;
   await app.evaluate(({app,screen})=>{
    screen.getCursorScreenPoint=()=>({x:-100000,y:-100000});
    const path=process.getBuiltinModule('path'),req=process.getBuiltinModule('module').createRequire(path.join(app.getAppPath(),'package.json'));

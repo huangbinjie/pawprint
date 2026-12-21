@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {providerLabel} from '../../core/provider-labels.mjs';
 import {t} from '../i18n/locale.js';
-export default function CodexAccounts({ titleLabels, mode = 'connections' }) {
+export default function CodexAccounts({ titleLabels, onInstructions, mode = 'connections' }) {
   const api = window.pawprint;
   const [status,setStatus]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [form,setForm]=useState({name:'',baseUrl:'',model:'',apiKey:''}),[adding,setAdding]=useState(false),[deleting,setDeleting]=useState(null),[selectionFeedback,setSelectionFeedback]=useState(null);
@@ -19,7 +19,7 @@ export default function CodexAccounts({ titleLabels, mode = 'connections' }) {
   useEffect(()=>{void run(()=>api.codexAccounts('status'));},[]);
   useEffect(()=>{if(adding)modal.current?.showModal();else modal.current?.close();},[adding]);
   useEffect(()=>{if(deleting)deleteModal.current?.showModal();else deleteModal.current?.close();},[deleting]);
-  const field=(key,label,placeholder,type='text')=><label>{label}<input aria-label={label} type={type} placeholder={placeholder} value={form[key]} autoComplete="off" required disabled={busy} onChange={e=>setForm({...form,[key]:e.target.value})}/></label>;
+  const field=(key,label,placeholder,type='text')=><label>{label}<input aria-label={label} type={type} placeholder={placeholder} value={form[key]} autoComplete="off" required={key!=='apiKey'||!form.id} disabled={busy} onChange={e=>setForm({...form,[key]:e.target.value})}/></label>;
   if(mode==='advanced')return <section className="card codex-card"><h3>配置与备份</h3><p>路径仅在本机使用，默认收起。</p>{error&&<p role="alert">{error}</p>}<details><summary>查看本机路径</summary><dl className="codex-paths"><dt>配置文件</dt><dd translate="no">{status?.configPath||'—'}</dd><dt>最近备份</dt><dd translate="no">{status?.backupPath||'—'}</dd></dl></details></section>;
   if(mode==='titles')return <section className="card codex-card"><div className="codex-card-head"><div><h3>会话来源标注</h3><p>为确认使用第三方 Provider 的本机会话添加标题前缀。</p></div><button className={`toggle ${titleState?.enabled!==false?'on':''}`} role="switch" aria-label="Provider 标题标注" aria-checked={titleState?.enabled!==false} disabled={busy||status?.supported===false} onClick={()=>run(()=>api.codexAccounts('title-labels',{enabled:titleState?.enabled===false}))}><span/></button></div>
     {status?.supported===false&&<p>当前仅支持 macOS。</p>}
@@ -27,7 +27,7 @@ export default function CodexAccounts({ titleLabels, mode = 'connections' }) {
     {(titleState?.error||error)&&<p role="status">{titleState?.error||error}</p>}
     <div className="codex-actions"><button className="button secondary" disabled={busy||titleState?.enabled===false||status?.supported===false} onClick={()=>run(()=>api.codexAccounts('title-labels-refresh'))}>立即标注会话标题</button></div></section>;
   return <section className="card codex-card codex-accounts">
-    <div className="codex-card-head"><div><h2>连接与 Provider</h2><p>选择新会话的默认连接，保留 ChatGPT 登录。</p></div><button className="button secondary" disabled={busy} onClick={()=>run(()=>api.codexAccounts('status',{refreshModels:true}))}>刷新状态</button></div>
+    <div className="codex-card-head"><div><h2>新会话默认服务</h2><p>选择新会话的默认连接，保留 ChatGPT 登录。</p></div><button className="button secondary" disabled={busy} onClick={()=>run(()=>api.codexAccounts('status',{refreshModels:true}))}>刷新状态</button></div>
     {error&&<p role="alert">{error}</p>}{status&&<>
       <div className="codex-current"><span>新会话默认服务</span><strong translate="no">{selectedProvider?.name||(status.selected==='openai'?'ChatGPT / OpenAI':status.selected)} · {(selectedProvider?.modelSelection==='fixed'?selectedProvider.model:status.model||selectedProvider?.model)||'—'}</strong><small>{status.running?'Codex 正在运行':'Codex 未运行'}</small></div>
       <p>切换只影响新会话；已有会话绑定原服务，重载后也保持不变。</p>
@@ -39,9 +39,13 @@ export default function CodexAccounts({ titleLabels, mode = 'connections' }) {
       </div>}
       <div className="codex-provider-list">
         <div className={`codex-provider ${status.selected==='openai'?'is-selected':''}`}><div><strong>ChatGPT / OpenAI</strong><p>使用已有登录</p>{feedback('openai')}</div><button className="button secondary" disabled={busy||!status.supported} onClick={()=>choose('openai')}>{status.selected==='openai'?'已选用':'选用 ChatGPT'}</button></div>
-        {status.providers.map(p=><div key={p.id} className={`codex-provider ${status.selected===p.id?'is-selected':''}`}><div><strong translate="no">{p.name}</strong><p translate="no">{p.model}</p>{feedback(p.id)}</div><div className="codex-actions"><button className="button secondary" aria-label={`选用 ${p.name}`} disabled={busy||!status.supported} onClick={()=>choose(p.id)}>{status.selected===p.id?'已选用':'选用'}</button><button className="button secondary" disabled={busy} onClick={()=>{setError('');setDeleting(p);}} aria-label={`删除 ${p.name}`}>删除</button></div></div>)}
+        {status.providers.map(p=><div key={p.id} className={`codex-provider ${status.selected===p.id?'is-selected':''}`}><div><strong translate="no">{p.name}</strong><p translate="no">{p.model}</p>{feedback(p.id)}</div><div className="codex-actions"><button className="button secondary" aria-label={`选用 ${p.name}`} disabled={busy||!status.supported} onClick={()=>choose(p.id)}>{status.selected===p.id?'已选用':'选用'}</button><button className="button secondary" disabled={busy||!status.supported} aria-label={`编辑 ${p.name}`} onClick={()=>{
+          setError('');
+          setForm({id:p.id,name:p.name,baseUrl:p.baseUrl,model:p.model,apiKey:''});
+          setAdding(true);
+        }}>编辑</button><button className="button secondary" disabled={busy} onClick={()=>{setError('');setDeleting(p);}} aria-label={`删除 ${p.name}`}>删除</button></div></div>)}
       </div>
-      <div className="codex-actions"><button className="button" disabled={busy||!status.supported} onClick={()=>setAdding(true)}>添加 Provider</button></div>
+      <div className="codex-actions"><button className="button secondary" disabled={busy} onClick={onInstructions}>全局指令</button><button className="button" disabled={busy||!status.supported} onClick={()=>{setForm({name:'',baseUrl:'',model:'',apiKey:''});setError('');setAdding(true);}}>添加 Provider</button></div>
       {status.supported&&<div className="codex-notification-help"><p>切换结果已默认发送系统通知。未弹出时，请为 Pawprint 开启通知并选择横幅。</p><button className="button secondary" disabled={busy} onClick={()=>run(()=>api.codexAccounts('notification-settings'))}>打开通知设置</button></div>}
       <details><summary>切换说明</summary><p>{status.notice}</p><p>默认保留 Dot 等账号入口，实际权限以客户端为准。</p><p>会话请求经本机转发，请保持 Pawprint 运行。上方显示新会话的默认服务。</p><p>客户端的 ChatGPT 额度判断仍可能影响发送，用量记录可能归为 OpenAI；实际第三方费用以服务商账单为准。</p><p>已有会话重载后仍使用绑定服务；原 Provider 被删除时会停止请求。</p><p>第三方服务需支持 Responses API。默认配置不代表远端或已有会话已切换。</p></details>
       <details className="codex-session-sources"><summary>最近会话来源</summary><p>按已保存的本地会话记录显示 Provider，查看不会发送消息。空会话可能尚未写入记录；这里与新会话默认连接分开，不代表 API 已实际调用成功。</p>
@@ -51,10 +55,11 @@ export default function CodexAccounts({ titleLabels, mode = 'connections' }) {
         {deleting&&<div className="codex-delete-content"><h3 id="codex-delete-title">确认删除</h3><p>确认删除 Provider：<span translate="no">{deleting.name}</span>？</p>{status.selected===deleting.id&&<p>将先恢复 ChatGPT 默认配置。</p>}<p>删除密钥后，使用它的旧会话将无法继续请求。</p>{error&&<p role="alert">{error}</p>}<div className="codex-actions"><button className="button secondary" autoFocus disabled={busy} onClick={()=>setDeleting(null)}>取消删除</button><button className="button" disabled={busy} onClick={async()=>{if(await run(()=>api.codexAccounts('remove',{id:deleting.id})))setDeleting(null);}}>{busy?'正在删除…':'确认删除'}</button></div></div>}
       </dialog>
       <dialog ref={modal} className="codex-modal" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{setAdding(false);setForm(current=>({...current,apiKey:''}));}}>
-        <h3>添加 API Provider</h3><p>API Key 仅保存到 macOS Keychain。</p><p>配置模型在客户端列表中时保留聊天框选择；不在列表中时固定使用配置模型。</p>
-        <form onSubmit={async e=>{e.preventDefault();const input={...form};setForm({...form,apiKey:''});if(await run(()=>api.codexAccounts('add',input))){setAdding(false);setForm({name:'',baseUrl:'',model:'',apiKey:''});}}}>
-          {field('name','Provider 名称','我的 API')}{field('baseUrl','Base URL','https://api.example.com/v1','url')}{field('model','模型','服务提供的模型 ID')}{field('apiKey','API Key','仅保存到 Keychain','password')}
-          {error&&<p role="alert">{error}</p>}<div className="codex-actions"><button className="button secondary" disabled={busy} type="button" onClick={()=>setAdding(false)}>取消</button><button className="button" disabled={busy} type="submit">保存 Provider</button></div>
+        <h3>{form.id?'编辑 Provider':'添加 API Provider'}</h3>
+        {form.id&&<p>保存后，绑定此服务的旧会话也会使用新配置。修改 Base URL 时请重新输入 API Key。</p>}<p>API Key 仅保存到 macOS Keychain。</p><p>配置模型在客户端列表中时保留聊天框选择；不在列表中时固定使用配置模型。</p>
+        <form onSubmit={async e=>{e.preventDefault();const input={...form};setForm({...form,apiKey:''});if(await run(()=>api.codexAccounts(form.id?'edit':'add',input))){setAdding(false);setForm({name:'',baseUrl:'',model:'',apiKey:''});}}}>
+          {field('name','Provider 名称','我的 API')}{field('baseUrl','Base URL','https://api.example.com/v1','url')}{field('model','模型','服务提供的模型 ID')}{field('apiKey','API Key',form.id?'留空保留现有密钥':'仅保存到 Keychain','password')}
+          {error&&<p role="alert">{error}</p>}<div className="codex-actions"><button className="button secondary" disabled={busy} type="button" onClick={()=>setAdding(false)}>取消</button><button className="button primary" disabled={busy} type="submit">保存 Provider</button></div>
         </form>
       </dialog>{!status.supported&&<p>当前仅支持 macOS。</p>}
     </>}

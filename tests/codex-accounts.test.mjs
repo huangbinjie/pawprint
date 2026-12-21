@@ -231,3 +231,52 @@ test('verified selection is published before a slow client refresh and failed sw
  release();await changing;
  f.secrets.clear();await assert.rejects(f.manager.switch(id),/keychain/);assert.deepEqual(seen,[id]);
 });
+
+test('edit retains bindings, rotates credentials independently and preserves other chat model selections',async t=>{
+  const {manager,secrets}=await fixture(t);
+  const id=(await manager.add(input)).providers[0].id;
+  await manager.switch(id);
+  const edited=await manager.edit({...input,id,name:'Renamed',model:'new-model',apiKey:''});
+  assert.equal(edited.selected,id);
+  assert.equal(edited.providerNames[id],'Renamed');
+  assert.equal(edited.model,'new-model');
+  assert.equal(secrets.get(id),input.apiKey);
+  const change={...input,id,baseUrl:'https://other.example.com/v1'};
+  await assert.rejects(manager.edit({...change,apiKey:''}),/API Key/);
+  const rotated=await manager.edit({...change,apiKey:'replacement-secret'});
+  assert.equal(rotated.providers[0].baseUrl,change.baseUrl);
+  assert.equal(secrets.get(rotated.providers[0].keyId),'replacement-secret');
+  assert.equal(secrets.has(id),false);
+  assert.ok(!(await readFile(manager.stateFile,'utf8')).includes('replacement-secret'));
+  await manager.switch('openai');
+  const inactive=await manager.edit({...change,apiKey:'',name:'Inactive'});
+  assert.equal(inactive.selected,'openai');
+  assert.equal(inactive.model,'gpt-original');
+  await manager.remove(id);
+  assert.equal(secrets.size,0);
+});
+
+test('failed edit preserves provider and key',async t=>{
+  const {manager,secrets}=await fixture(t);
+  const id=(await manager.add(input)).providers[0].id;
+  await manager.switch(id);
+  await writeFile(manager.file,'model_provider="external"');
+  await assert.rejects(manager.edit({...input,id,apiKey:'unused',name:'Changed'}));
+  assert.deepEqual([...secrets],[[id,input.apiKey]]);
+  assert.equal((await manager.status()).providers[0].name,input.name);
+});
+
+test('global instructions respect override, backup and external changes',async t=>{
+  const {manager,directory}=await fixture(t);
+  const source=await manager.instructions();
+  assert.equal(source.file,path.join(directory,'AGENTS.md'));
+  await manager.instructions({...source,text:'first'});
+  await assert.rejects(manager.instructions({...source,text:'stale'}),/外部修改/);
+  await manager.instructions({...await manager.instructions(),text:'second'});
+  assert.equal(await readFile(source.file+'.pawprint.bak','utf8'),'first');
+  await writeFile(path.join(directory,'AGENTS.override.md'),'override');
+  const override=await manager.instructions();
+  assert.equal(override.text,'override');
+  await manager.instructions({...override,text:''});
+  assert.equal((await manager.instructions()).text,'second');
+});
