@@ -4,7 +4,7 @@
 
 **See pending requests, unread replies, quota snapshots and token trends in one place.**
 
-[Download v0.18.0](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.0) · [Website](https://huangbinjie.github.io/pawprint/) · [Chinese](README.zh-CN.md)
+[Download v0.18.1](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.1) · [Website](https://huangbinjie.github.io/pawprint/) · [Chinese](README.zh-CN.md)
 
 Pawprint is an independent Codex desktop assistant for Apple silicon Macs and Windows 10/11 x64. Track running tasks, pending approvals and unread replies, then jump back into the right chat.
 
@@ -12,9 +12,9 @@ Pawprint is an independent Codex desktop assistant for Apple silicon Macs and Wi
 
 ## Install
 
-- [Windows 10/11 x64 installer](https://github.com/huangbinjie/pawprint/releases/download/v0.18.0/Pawprint-0.18.0-win-x64-setup.exe)
-- [Apple silicon Mac archive](https://github.com/huangbinjie/pawprint/releases/download/v0.18.0/Pawprint-0.18.0-mac-arm64.zip)
-- [Release notes and SHA-256 files](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.0)
+- [Windows 10/11 x64 installer](https://github.com/huangbinjie/pawprint/releases/download/v0.18.1/Pawprint-0.18.1-win-x64-setup.exe)
+- [Apple silicon Mac archive](https://github.com/huangbinjie/pawprint/releases/download/v0.18.1/Pawprint-0.18.1-mac-arm64.zip)
+- [Release notes and SHA-256 files](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.1)
 
 Verify the accompanying checksum. Windows beta builds are unsigned; run the installer and retain your existing app data. Mac beta builds have a complete ad-hoc bundle signature but are not Developer ID signed or notarized. Move Pawprint to Applications. If macOS cannot verify the developer, choose Done, then **System Settings → Privacy & Security → Open Anyway**. If macOS says damaged, stop and report that build. See [Mac signing and installation](docs/RELEASE_SIGNING.md) and [Windows support](docs/WINDOWS.md).
 
@@ -48,7 +48,7 @@ Third-party connections respect the Codex model picker when their configured mod
 
 See [Codex Account Manager details and limits](docs/codex-account-manager.md).
 
-If macOS Tahoe hides Pawprint when another application’s menu-bar toggle is off, the Release includes an optional [menu-bar association repair tool](https://github.com/huangbinjie/pawprint/releases/download/v0.18.0/Pawprint-macos-menubar-association.py) and SHA-256 file. It previews by default; `--apply` backs up and removes only foreign Pawprint associations, with rollback on failure. It requires a terminal with Full Disk Access and refreshes ControlCenter/user preferences services without restarting Pawprint or Codex. [Usage notes](docs/releases/v0.15.4.md).
+If macOS Tahoe hides Pawprint when another application’s menu-bar toggle is off, the Release includes an optional [menu-bar association repair tool](https://github.com/huangbinjie/pawprint/releases/download/v0.18.1/Pawprint-macos-menubar-association.py) and SHA-256 file. It previews by default; `--apply` backs up and removes only foreign Pawprint associations, with rollback on failure. It requires a terminal with Full Disk Access and refreshes ControlCenter/user preferences services without restarting Pawprint or Codex. [Usage notes](docs/releases/v0.15.4.md).
 
 ## Usage close at hand
 

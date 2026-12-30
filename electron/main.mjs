@@ -500,7 +500,8 @@ async function showCodexAccountsMenu() {
 
 function menuTemplate() {
   const pet = store.state.pets.find((p) => p.id === store.state.activePetId);
-  const q = quotaPresentation(quota?.snapshot(), store.state.settings.quotaWindow, Date.now(), language(),codexTrayConnection);
+  const snapshot = quota?.snapshot();
+  const q = quotaPresentation(snapshot, store.state.settings.quotaWindow, Date.now(), language(),codexTrayConnection);
   const waiting=store.state.settings.attentionEnabled?attentionTarget(store.state):null;
   return [
     { label: "打开 Codex 助手", click:()=>createHome("dashboard") },
@@ -510,13 +511,16 @@ function menuTemplate() {
     { label: "连接与 Provider", click:()=>createHome("codex") },
     ...(updates?.snapshot().status === 'available' ? [{ label: `更新到 v${updates.snapshot().release.version}`, click: () => createHome('settings') }] : []),
     { type: "separator" },
-    ...(store.state.settings.quotaEnabled ? [
+    ...(store.state.settings.quotaEnabled || store.state.settings.quotaGuardEnabled ? [
       ...(q.kind==='provider'?[{label:codexTrayConnection.name,enabled:false}]:[{ label: q.values.weekly.detail, enabled: false },{ label: q.values.session.detail, enabled: false }]),
       { label: q.source, enabled: false },
-      { label: "重新读取额度快照", click: () => menuAction(() => quota?.refresh()) },
+      ...(q.kind === "quota" ? [
+        ...(snapshot?.notice ? [{ label: snapshot?.notice, enabled: false }] : []),
+        { label: snapshot?.querying ? "正在查询额度…" : "刷新 Codex 额度", enabled: !snapshot?.querying, click: () => menuAction(() => quota.refreshOnline()) },
+      ] : []),
     ] : []),
     { label: "菜单栏额度", submenu: [
-      { label: "显示剩余额度（本地快照）", type: "checkbox", checked: store.state.settings.quotaEnabled === true,
+      { label: "显示剩余额度", type: "checkbox", checked: store.state.settings.quotaEnabled === true,
         click: () => menuAction(() => enqueue(() => mutate({ type: "quota-settings", enabled: !store.state.settings.quotaEnabled, window: store.state.settings.quotaWindow || "weekly" }))) },
       ...[["weekly", "周剩余 · W"], ["session", "5 小时剩余 · 5h"], ["both", "同时显示"]].map(([value, label]) => ({
         label, type: "radio", checked: (store.state.settings.quotaWindow || "weekly") === value,
@@ -624,7 +628,7 @@ function updateTray() {
   if (tray && !tray.isDestroyed()) {
     const q = quotaPresentation(quota?.snapshot(), store.state.settings.quotaWindow, Date.now(), language(),codexTrayConnection);
     const invitations = pendingInvites().length;
-    if (process.platform === "darwin") tray.setTitle(store.state.settings.trayCompact ? "" : [q.title, invitations ? String(invitations) : ""].filter(Boolean).join(" · "), { fontType: "monospacedDigit" });
+    if (process.platform === "darwin") tray.setTitle(store.state.settings.trayCompact ? "" : [store.state.settings.quotaEnabled ? q.title : "", invitations ? String(invitations) : ""].filter(Boolean).join(" · "), { fontType: "monospacedDigit" });
     tray.setToolTip(tr(q.tooltip + (invitations ? `\n${invitations} 个待处理邀请` : "")));
     tray.setContextMenu(buildMenu(menuTemplate()));
   }
@@ -801,7 +805,7 @@ function syncQuotaGuard() {
   if (!store) return Promise.resolve();
   const settings = store.state.settings;
   const enabled = process.platform === 'darwin' && settings.quotaGuardEnabled === true;
-  const blocked = enabled && shouldBlockQuotaRequest({ routeId: 'openai' });
+  const blocked = enabled && Boolean(shouldBlockQuotaRequest({ routeId: 'openai' }));
   quotaGuardState = { enabled, blocked, status: enabled ? 'proxy' : 'off', error: null };
   return Promise.resolve();
 }
@@ -810,8 +814,8 @@ function shouldBlockQuotaRequest({ routeId }) {
   const settings = store.state.settings;
   if (settings.quotaGuardEnabled !== true || !quotaGuardBlocked(quota?.snapshot(), settings.quotaGuardWindow || 'auto', settings.quotaGuardThreshold ?? 10, Date.now())) return false;
   return { message: language() === 'en'
-    ? 'Pawprint quota protection actively stopped this GPT chat. Switch providers or wait for the GPT quota to recover before continuing.'
-    : 'Pawprint 额度保护已主动暂停此 GPT 会话发送。请切换 Provider，或等待 GPT 额度恢复后再继续。' };
+    ? 'Pawprint quota protection actively stopped this GPT chat. After a reset, choose Refresh Codex quota in Pawprint and try again.'
+    : 'Pawprint 额度保护已主动暂停此 GPT 会话发送。额度已重置时，请在爪印菜单中点击「刷新 Codex 额度」后重试。' };
 }
 function resizePetWindow(window, width = FLOAT_SIZE.width) {
   if (!window || window.isDestroyed()) return;
@@ -1328,7 +1332,7 @@ else {
         return result;
       });
       register("paw:refresh", refresh);
-      register("paw:quota-refresh", async () => { await quota?.refresh(); return snapshot(); });
+      register("paw:quota-refresh", async () => { if (!codexTrayConnection?.selected || codexTrayConnection.selected === "openai") await quota?.refreshOnline(); return snapshot(); });
       register("paw:perform", (petId, guestId) => perform(petId, guestId));
       register("paw:ball", playBall);
       register("paw:motion-preview", () => {

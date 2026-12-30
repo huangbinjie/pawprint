@@ -22,6 +22,9 @@ export function parseQuotaLine(line, now = Date.now()) {
   const at = Date.parse(r.timestamp), q = r.payload.rate_limits;
   if (!Number.isFinite(at) || at > now + 60_000 || at < now - 2 * 86400000 ||
     !q || Array.isArray(q) || (q.limit_id ?? "codex") !== "codex") return null;
+  return quotaWindows(q, at);
+}
+export function quotaWindows(q, at) {
   const windows = {};
   for (const w of [q.primary, q.secondary]) {
     if (!w || !Number.isFinite(w.used_percent) || w.used_percent < 0 ||
@@ -52,7 +55,7 @@ export function quotaPresentation(snapshot, selection = "weekly", now = Date.now
   }));
   const title = snapshot?.enabled ? selected.map(k => values[k].text).join(" · ") : "";
   const timestamp = snapshot?.data?.observedAt;
-  const source = timestamp ? `本机额度快照：${new Date(timestamp).toLocaleString(language === "en" ? "en-US" : "zh-CN")}` : snapshot?.loading ? "正在读取本机额度记录…" : "等待 Codex 写入额度记录";
+  const source = snapshot?.data?.online ? `Codex 在线查询：${new Date(timestamp).toLocaleString(language === "en" ? "en-US" : "zh-CN")}` : timestamp ? `本机额度快照：${new Date(timestamp).toLocaleString(language === "en" ? "en-US" : "zh-CN")}` : snapshot?.loading ? "正在读取本机额度记录…" : "等待 Codex 写入额度记录";
   if(connection?.selected&&connection.selected!=='openai'){
     const name=String(connection.name||connection.selected).replace(/[\x00-\x1f\x7f]/g,' ').trim();
     const unavailable=language==='en'?'Provider balance and quota are not available.':'尚未接入第三方余额与额度查询。';
@@ -60,6 +63,6 @@ export function quotaPresentation(snapshot, selection = "weekly", now = Date.now
       tooltip:['爪印 · Pawprint',name,unavailable].join('\n')};
   }
   return { kind:'quota', title, values, source,
-    tooltip: ["爪印 · Pawprint", ...(snapshot?.enabled ? [values.weekly.detail, values.session.detail, source, "~ 表示记录已变旧；W = 周。未向服务器实时查询。", ...(snapshot.error ? [snapshot.error] : [])] : [])].join("\n"),
+    tooltip: ["爪印 · Pawprint", ...(snapshot?.enabled ? [values.weekly.detail, values.session.detail, source, "~ 表示记录已变旧；W = 周。", ...(snapshot.error ? [snapshot.error] : [])] : [])].join("\n"),
   };
 }

@@ -796,7 +796,7 @@ export default function App() {
                   <ShieldCheck size={14} />
                 </div>
               </section>
-              <ProviderUsage providerNames={state.providerNames} report={state.usage.report} /><section className="card codex-card"><h3>订阅额度快照</h3><p>不是实时账号查询，不代表当前第三方 API 的余额。</p></section><QuotaSettings state={state} now={tick} working={working} onCommand={command} onRecover={async () => {
+              <ProviderUsage providerNames={state.providerNames} report={state.usage.report} /><section className="card codex-card"><h3>订阅额度快照</h3><p>仅显示 ChatGPT / OpenAI 订阅额度。</p></section><QuotaSettings state={state} now={tick} working={working} onCommand={command} onRecover={async () => {
                 const r = await api.recoverTray();
                 if (r.ok) setState(r.data); else setToast({ text: r.error, error: true });
               }} onRefresh={async () => {

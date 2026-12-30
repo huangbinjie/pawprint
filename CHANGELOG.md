@@ -2,6 +2,12 @@
 
 Release notes for published Pawprint builds. Builds are available for Apple silicon Macs and Windows x64.
 
+## 0.18.1 — 2026-12-30
+
+- 额度重置后可直接刷新 Codex 额度，macOS 额度保护会立即重新判断。在线查询失败时保留最近的快照。
+- Refresh Codex quota after a reset without sending a message. macOS quota protection checks the result immediately. Failed queries retain the latest snapshot.
+- [完整说明 / Full notes](docs/releases/v0.18.1.md)
+
 ## 0.18.0 — 2026-12-21
 
 - 新增 Codex 工作台、全局指令编辑器与可选桌面宠物，修复部分定价日期的费用图表。macOS 新增 Provider 编辑、上下文提醒和 502 静默重试。

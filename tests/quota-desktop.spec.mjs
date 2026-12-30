@@ -75,17 +75,38 @@ test("owned badges are in pools and real native tray titles follow remaining quo
     await home.screenshot({ path: info.outputPath("quota-settings.png") });
     await home.getByLabel("显示哪段额度").selectOption("both");
     await expect.poll(() => app.evaluate(() => globalThis.pawObservedTitle)).toBe("5h — · W 38%");
+    await app.evaluate(({ app }) => {
+      const req = process.getBuiltinModule("module").createRequire(process.getBuiltinModule("path").join(app.getAppPath(), "package.json"));
+      const monitor = req("./electron/quota/monitor.mjs").QuotaMonitor.prototype;
+      const refresh = monitor.refreshOnline;
+      monitor.refreshOnline = function() {
+        return refresh.call(this, async () => globalThis.onlineQuota);
+      };
+    });
     await appendFile(file, row(71));
-    await home.getByRole("button", { name: "重新读取", exact: true }).click();
+    await home.getByRole("button", { name: "刷新 Codex 额度", exact: true }).click();
     await expect.poll(() => app.evaluate(() => globalThis.pawObservedTitle)).toBe("5h — · W 29%");
+    await expect(home.getByTestId("quota-preview")).toContainText("在线查询失败");
     await writeFile(file, row(71, 16 * 60000));
-    await home.getByRole("button", { name: "重新读取", exact: true }).click();
+    await home.getByRole("button", { name: "刷新 Codex 额度", exact: true }).click();
     await expect.poll(() => app.evaluate(() => globalThis.pawObservedTitle)).toBe("5h — · W ~29%");
     await writeFile(file, row(71, 16 * 60000, Date.now() - 1000));
-    await home.getByRole("button", { name: "重新读取", exact: true }).click();
+    await home.getByRole("button", { name: "刷新 Codex 额度", exact: true }).click();
     await expect.poll(() => app.evaluate(() => globalThis.pawObservedTitle)).toBe("5h — · W —");
     await home.getByRole("switch", { name: "图标旁显示剩余额度" }).click();
     await expect.poll(() => app.evaluate(() => globalThis.pawObservedTitle)).toBe("");
+    await writeFile(file, row(99));
+    const refreshQuota = () => home.getByRole("button", { name: "刷新 Codex 额度" }).click();
+    await refreshQuota();
+    const blocked = () => home.evaluate(async () => (await window.pawprint.getState()).data.quotaGuard.blocked);
+    await expect.poll(blocked).toBe(true);
+    await app.evaluate(() => {
+      globalThis.onlineQuota = { online: true, observedAt: Date.now(), windows: { weekly: { remaining: 98, used: 2, resetAt: Date.now()+86400000 } } };
+    });
+    await refreshQuota();
+    await expect.poll(blocked).toBe(false);
+    await expect(home.getByTestId("quota-preview")).toContainText("Codex 在线查询");
+    await expect(home.getByTestId("quota-preview")).toContainText("周剩余：98%");
     const after = (await home.evaluate(() => window.pawprint.getState())).data;
     expect(after.balance).toBe(before.balance); expect(after.pets).toEqual(before.pets);
   } finally { await app.close(); }

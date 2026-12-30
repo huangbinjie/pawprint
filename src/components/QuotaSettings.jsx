@@ -3,6 +3,7 @@ import { quotaPresentation } from "../../core/quota.mjs";
 import { currentLanguage } from "../i18n/locale.js";
 export default function QuotaSettings({ state, now, working, onCommand, onRefresh, onRecover }) {
   const enabled = state.settings.quotaEnabled === true;
+  const canRefresh = enabled || state.settings.quotaGuardEnabled;
   const window = state.settings.quotaWindow || "weekly";
   const view = quotaPresentation(state.quota, window, now, currentLanguage(),state.codexConnection);
   return <section className="card settings-card">
@@ -26,12 +27,13 @@ export default function QuotaSettings({ state, now, working, onCommand, onRefres
         <option value="weekly">周剩余 · W</option><option value="session">5 小时剩余 · 5h</option><option value="both">同时显示</option>
       </select>
     </div>
-    {enabled && <div className="quota-preview" data-testid="quota-preview"><strong>{view.title}</strong>
+    {canRefresh && <div className="quota-preview" data-testid="quota-preview"><strong>{view.title}</strong>
       {view.kind!=='provider'&&<p>{view.values.weekly.detail} · {view.values.session.detail}</p>}<small>{view.source}</small>
+      {view.kind!=='provider'&&state.quota?.notice && <p role="status">{state.quota.notice}</p>}
       {view.kind!=='provider'&&state.quota?.error && <p role="status">{state.quota.error}</p>}
     </div>}
-    <div className="setting-row"><div><strong>来自本机最近活动的 Codex 记录</strong><p>每 15 秒重新读取，不访问登录凭据、浏览器 Cookie 或钥匙串。不是实时账号查询；切换账号后需等待新记录，其他设备的后续用量可能尚未反映。</p><p>超过 15 分钟的记录用 ~ 标记。跨过重置时间后显示待更新，继续使用 Codex 才会产生新快照。</p></div>
-      <button className="button secondary" disabled={!enabled || state.quota?.loading} onClick={onRefresh}>{state.quota?.loading ? "读取中…" : "重新读取"}</button>
+    <div className="setting-row"><div><strong>额度来源</strong><p>每 15 秒读取本机记录。手动刷新通过 Codex 查询当前账号额度，失败时保留最近的快照。</p><p>超过 15 分钟的记录用 ~ 标记。额度重置后可直接刷新，无需发送消息。</p></div>
+      <button className="button secondary" disabled={!canRefresh || view.kind === "provider" || state.quota?.querying} onClick={onRefresh}>{state.quota?.querying ? "正在查询额度…" : "刷新 Codex 额度"}</button>
     </div>
   </section>;
 }

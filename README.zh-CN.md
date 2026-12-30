@@ -4,7 +4,7 @@
 
 **在工作台查看待处理请求、未读回复、额度快照和 Token 趋势。**
 
-[下载 v0.18.0](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.0) · [官网](https://huangbinjie.github.io/pawprint/zh/) · [English](README.md)
+[下载 v0.18.1](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.1) · [官网](https://huangbinjie.github.io/pawprint/zh/) · [English](README.md)
 
 Pawprint 是一款独立的 Codex 桌面助手，支持 Apple 芯片 Mac 和 Windows 10/11 x64。查看正在运行的任务、待审批请求和未读回复，从工作台跳回对应会话。
 
@@ -12,9 +12,9 @@ Pawprint 是一款独立的 Codex 桌面助手，支持 Apple 芯片 Mac 和 Win
 
 ## 安装
 
-- [Windows 10/11 x64 安装包](https://github.com/huangbinjie/pawprint/releases/download/v0.18.0/Pawprint-0.18.0-win-x64-setup.exe)
-- [Apple 芯片 Mac 压缩包](https://github.com/huangbinjie/pawprint/releases/download/v0.18.0/Pawprint-0.18.0-mac-arm64.zip)
-- [更新说明与 SHA-256 文件](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.0)
+- [Windows 10/11 x64 安装包](https://github.com/huangbinjie/pawprint/releases/download/v0.18.1/Pawprint-0.18.1-win-x64-setup.exe)
+- [Apple 芯片 Mac 压缩包](https://github.com/huangbinjie/pawprint/releases/download/v0.18.1/Pawprint-0.18.1-mac-arm64.zip)
+- [更新说明与 SHA-256 文件](https://github.com/huangbinjie/pawprint/releases/tag/v0.18.1)
 
 请核对附带的校验文件。Windows 内测包未签名，运行安装程序并保留已有数据。Mac 内测包有完整的临时封装签名，但未使用 Developer ID 和苹果公证。把 Pawprint 放入 Applications；若提示无法验证开发者，点“完成”，到「系统设置 → 隐私与安全性」选择“仍要打开”。若提示已损坏，请停止并反馈该版本。详见 [Mac 签名与安装](docs/RELEASE_SIGNING.md)及 [Windows 支持](docs/WINDOWS.md)。
 
@@ -48,7 +48,7 @@ macOS 本地代理默认对聊天请求收到的 HTTP 502 静默重试，默认�
 
 详见 [Codex 账号管理功能及限制](docs/codex-account-manager.md)。
 
-若 macOS Tahoe 中 Pawprint 会随其他应用的菜单栏开关一起隐藏，Release 附带可选的[菜单栏关联修复工具](https://github.com/huangbinjie/pawprint/releases/download/v0.18.0/Pawprint-macos-menubar-association.py)及 SHA-256 文件。默认只预览；加 `--apply` 时先备份、只解除其他应用名下的 Pawprint 关联，失败可回滚。需在已有完整磁盘访问权限的终端执行，会刷新 ControlCenter 和当前用户的偏好设置缓存，不重启 Pawprint 或 Codex。[使用说明](docs/releases/v0.15.4.md)。
+若 macOS Tahoe 中 Pawprint 会随其他应用的菜单栏开关一起隐藏，Release 附带可选的[菜单栏关联修复工具](https://github.com/huangbinjie/pawprint/releases/download/v0.18.1/Pawprint-macos-menubar-association.py)及 SHA-256 文件。默认只预览；加 `--apply` 时先备份、只解除其他应用名下的 Pawprint 关联，失败可回滚。需在已有完整磁盘访问权限的终端执行，会刷新 ControlCenter 和当前用户的偏好设置缓存，不重启 Pawprint 或 Codex。[使用说明](docs/releases/v0.15.4.md)。
 
 ## 用量留在手边
 
